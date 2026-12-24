@@ -1,0 +1,170 @@
+# Alarm Clock
+
+An alarm clock for Android that can tell [Home Assistant](https://www.home-assistant.io/) when it will ring, so
+that the lights, the heating or the coffee can be ready when you wake up.
+
+It does what an alarm clock should do, and rings at the time you set. What is special is a switch on every alarm:
+turn it on, and a date and time sensor in Home Assistant always has the time of the next ring.
+
+| Alarms | An alarm | Ringing |
+| --- | --- | --- |
+| <img src="docs/alarms.png" width="250" alt="The list of alarms, two of them marked as next alarm in Home Assistant"> | <img src="docs/edit.png" width="250" alt="The page of one alarm, with name, sound and Home Assistant"> | <img src="docs/ringing.png" width="250" alt="The screen while an alarm rings, with Snooze and Dismiss"> |
+
+## Install
+
+Download the APK of the [latest release](https://github.com/Johboh/alarm-clock/releases/latest) on the phone and
+open it. Android asks once if your browser may install apps.
+
+When you open the app, it looks for a newer release here, at most once an hour, shows what is new and can install
+it. A setting turns that off. The app checks that the download is complete, newer, and signed with the same key as
+the app you have. Android asks once if Alarm Clock may install apps.
+
+## Alarms
+
+- Ring once, every day, on weekdays, or on any days you choose.
+- Give an alarm a name. The list keeps the order in which you made the alarms, also when you change or turn off one.
+- The sound is one of the phone's, a file of your own, or none. The app keeps its own copy, so the alarm still has
+  its sound if the file is removed.
+- Snooze and Dismiss are on the lock screen, and in the notification while you use the phone.
+- For all alarms together: how long a snooze is, when an unanswered alarm stops, and whether it starts quietly.
+
+## Home Assistant
+
+### 1. Make the sensor
+
+In Home Assistant, go to **Settings > Devices & services > Helpers > Create helper > Date and/or time**. Name it
+`Next alarm` and choose **Date and time**. It becomes `input_datetime.next_alarm`, which is what the app uses unless
+you change it.
+
+Or in `configuration.yaml`:
+
+```yaml
+input_datetime:
+  next_alarm:
+    name: Next alarm
+    has_date: true
+    has_time: true
+```
+
+### 2. Make a token
+
+Open your profile in Home Assistant (your name, at the bottom left), then **Security > Long-lived access tokens >
+Create token**. Copy it: it is shown only once.
+
+### 3. Fill it in
+
+In the app, the gear opens the settings, and **Address, token and sensor** has the page for Home Assistant.
+**Save and send** tries it at once and says what is wrong, if anything.
+
+An address without `http://` or `https://` gets `http://` and port 8123: `homeassistant.local` becomes
+`http://homeassistant.local:8123`. An `https://` address needs a certificate that the phone trusts, which includes
+one that you have installed on the phone yourself.
+
+### 4. Turn it on for an alarm
+
+Open an alarm and turn on **Send as next alarm**. The list then shows which alarms are for Home Assistant, to which
+sensor, and which of them it has now.
+
+An alarm can have a sensor of its own, for example `input_datetime.gym`. The others share the one in the settings,
+which has the first of their times.
+
+### What the sensor has
+
+- The time of the next ring. After a snooze, that is when the snooze ends.
+- While an alarm rings, and for 90 seconds from when it started, the time of that alarm. This gives automations that
+  look at the clock once a minute the time to see it.
+- `1970-01-01 00:00:01` (UTC) when no alarm is on, because a date and time helper can't be empty.
+
+If Home Assistant can't be reached, the app tries again until it can, and the list says so.
+
+### Automations
+
+At the time of the alarm:
+
+```yaml
+automation:
+  - alias: "Lights on when the alarm rings"
+    triggers:
+      - trigger: time
+        at: input_datetime.next_alarm
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.bedroom
+```
+
+20 minutes before it:
+
+```yaml
+    triggers:
+      - trigger: time
+        at:
+          entity_id: input_datetime.next_alarm
+          offset: "-00:20:00"
+```
+
+### Together with hassalarm
+
+[hassalarm](https://github.com/Johboh/hassalarm) sends the next alarm of the whole phone, whichever app it is from,
+and so also the alarms of this app. If you use both, give them different sensors.
+
+## Always on time
+
+- Every alarm is set with `AlarmManager.setAlarmClock`, the one kind of alarm that Android never delays or groups,
+  also while the phone sleeps. Android shows it as the next alarm on the lock screen.
+- The alarms are set again after a restart, an update, and a change of the clock or the time zone. They ring after a
+  restart even before you unlock the phone.
+- If the chosen sound can't be played, the phone's alarm sound is used, and if that fails too, a beep in the app.
+- An alarm whose time passed while the phone was off rings when it starts, if that is within 30 minutes. If not, a
+  notification says that it was missed.
+
+What no app can do anything about: a phone that is off doesn't ring, and neither does an app after **Force stop** in
+Android's settings, until you open it again.
+
+## Permissions and settings
+
+The main screen shows a warning, with a button to fix it, for anything that can stop an alarm:
+
+| What | Why |
+| --- | --- |
+| Notifications | Snooze and Dismiss are in one. |
+| Full screen notifications (Android 14+) | To show the alarm over the lock screen. |
+| Alarms & reminders (Android 12) | To ring at the exact time. Later versions always allow it for this app. |
+| No battery optimization | Some phones stop apps to save battery, and their alarms with them. It also delays what is sent to Home Assistant. |
+| "Pause app activity if unused" off (Android 12+) | Android otherwise stops apps that haven't been opened for a few months. |
+| Alarm volume | At zero, alarms are silent. |
+| Do not disturb, not on "total silence" | It silences alarms too. |
+| Local network access (Android 17+) | To reach Home Assistant at home. Only asked for when an alarm needs it. |
+
+## Privacy
+
+The app talks to your Home Assistant, and to GitHub to look for updates. Nothing else. The token stays on the phone.
+
+## Requirements
+
+Android 11 (API 30) or later. Built for Android 17 (API 37).
+
+## Building
+
+Requires JDK 17 or later (Android Studio's bundled JDK works) and the Android SDK with API 37.2.
+
+```sh
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest    # unit tests
+```
+
+Debug builds install as `dev.johboh.alarmclock.debug`, so they can sit next to a release build.
+
+## Releasing
+
+1. Raise `appVersion` in `app/build.gradle.kts`, move what is under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) to
+   the new version, commit and push. The app shows those lines when it offers the update.
+2. Push a tag with the same version: `git tag v0.1.1 && git push origin v0.1.1`. Or make a release with a new
+   tag on GitHub.
+
+GitHub then runs the tests, builds and signs the APK, and adds it to the release of that tag. Every push to
+`main` is tested as well.
+
+The signing key is in the secrets of the GitHub environment `release`, which only tags starting with `v` can use:
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. To sign a build on your own computer, put
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword` in a file `keystore.properties` in this folder; git ignores it.
