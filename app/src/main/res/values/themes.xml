@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AlarmClock" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Dark from the first frame: it can open in a dark bedroom. -->
+    <style name="Theme.AlarmClock.Ring" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

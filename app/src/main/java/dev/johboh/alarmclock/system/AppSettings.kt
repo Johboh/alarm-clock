@@ -1,0 +1,65 @@
+package dev.johboh.alarmclock.system
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** The settings that count for every alarm. */
+data class RingSettings(
+    val snoozeMinutes: Int = 10,
+    /** An alarm nobody answers stops after this long. */
+    val silenceAfterMinutes: Int = 10,
+    /** Starts low and reaches full volume in half a minute. Off: full volume at once. */
+    val fadeIn: Boolean = false,
+)
+
+/** [context] is the device-protected one: ringing needs these before the phone is unlocked. */
+class AppSettings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private val _ring = MutableStateFlow(
+        RingSettings().let {
+            RingSettings(
+                snoozeMinutes = prefs.getInt(KEY_SNOOZE, it.snoozeMinutes),
+                silenceAfterMinutes = prefs.getInt(KEY_SILENCE, it.silenceAfterMinutes),
+                fadeIn = prefs.getBoolean(KEY_FADE_IN, it.fadeIn),
+            )
+        },
+    )
+    val ring: StateFlow<RingSettings> = _ring.asStateFlow()
+    val value: RingSettings get() = _ring.value
+
+    fun setRing(settings: RingSettings) {
+        prefs.edit {
+            putInt(KEY_SNOOZE, settings.snoozeMinutes)
+            putInt(KEY_SILENCE, settings.silenceAfterMinutes)
+            putBoolean(KEY_FADE_IN, settings.fadeIn)
+        }
+        _ring.value = settings
+    }
+
+    private val _updateCheck = MutableStateFlow(prefs.getBoolean(KEY_UPDATE_CHECK, true))
+
+    /** Look for a newer version when the app is opened. Off: only with the button. */
+    val updateCheck: StateFlow<Boolean> = _updateCheck.asStateFlow()
+
+    fun setUpdateCheck(on: Boolean) {
+        prefs.edit { putBoolean(KEY_UPDATE_CHECK, on) }
+        _updateCheck.value = on
+    }
+
+    /** When an alarm last started to ring. */
+    var lastRangAt: Long
+        get() = prefs.getLong(KEY_LAST_RANG, 0)
+        set(value) = prefs.edit { putLong(KEY_LAST_RANG, value) }
+
+    private companion object {
+        const val KEY_SNOOZE = "snooze_minutes"
+        const val KEY_SILENCE = "silence_after_minutes"
+        const val KEY_FADE_IN = "fade_in"
+        const val KEY_UPDATE_CHECK = "update_check"
+        const val KEY_LAST_RANG = "last_rang_at"
+    }
+}

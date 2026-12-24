@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant is often plain HTTP on the home network (http://homeassistant.local:8123), so cleartext is
+     allowed. Certificates the user has installed on the phone are trusted, for a Home Assistant with its own. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

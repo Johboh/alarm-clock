@@ -1,0 +1,91 @@
+package dev.johboh.alarmclock.ui
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import dev.johboh.alarmclock.container
+import dev.johboh.alarmclock.ring.RingActivity
+import dev.johboh.alarmclock.ring.RingService
+import dev.johboh.alarmclock.ui.edit.EditScreen
+import dev.johboh.alarmclock.ui.home.HomeScreen
+import dev.johboh.alarmclock.ui.settings.HassScreen
+import dev.johboh.alarmclock.ui.settings.SettingsScreen
+import dev.johboh.alarmclock.ui.theme.AlarmClockTheme
+import dev.johboh.alarmclock.ui.update.UpdateDialog
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+@Serializable
+private object HomeRoute
+
+/** [id] 0 is a new alarm. */
+@Serializable
+private data class EditRoute(val id: Long = 0)
+
+@Serializable
+private object SettingsRoute
+
+@Serializable
+private object HassRoute
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val container = container
+        if (savedInstanceState == null) {
+            // No alarm is being edited yet.
+            container.appScope.launch { container.sounds.clean(container.alarms.all()) }
+        }
+        setContent {
+            AlarmClockTheme {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = HomeRoute) {
+                    composable<HomeRoute> {
+                        HomeScreen(
+                            onAdd = { nav.navigate(EditRoute()) },
+                            onEdit = { nav.navigate(EditRoute(it)) },
+                            onOpenSettings = { nav.navigate(SettingsRoute) },
+                            onOpenHass = { nav.navigate(HassRoute) },
+                        )
+                    }
+                    composable<EditRoute> { entry ->
+                        EditScreen(
+                            id = entry.toRoute<EditRoute>().id,
+                            onOpenHass = { nav.navigate(HassRoute) },
+                            onDone = { nav.popBackStack(HomeRoute, inclusive = false) },
+                        )
+                    }
+                    composable<SettingsRoute> {
+                        SettingsScreen(container, onOpenHass = { nav.navigate(HassRoute) }, onBack = { nav.popBackStack() })
+                    }
+                    composable<HassRoute> { HassScreen(onBack = { nav.popBackStack() }) }
+                }
+                UpdateDialog(container.updates)
+
+                // With the app open Android shows only the notification, or nothing if those are off.
+                val ringing by RingService.ringing.collectAsStateWithLifecycle()
+                LaunchedEffect(ringing != null) {
+                    if (ringing != null) startActivity(Intent(this@MainActivity, RingActivity::class.java))
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val container = container
+        // Android forgets the alarms of an app that was force-stopped, until it is opened again.
+        container.appScope.launch { container.alarms.reschedule() }
+        container.updates.opened()
+    }
+}

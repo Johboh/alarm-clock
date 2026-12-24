@@ -1,0 +1,24 @@
+# Planning notes, kept out of the repository.
+/context/
+
+# Gradle and build output
+.gradle/
+.kotlin/
+build/
+/captures/
+
+# Local configuration (SDK path, signing, secrets)
+local.properties
+*.keystore
+*.jks
+keystore.properties
+secrets.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json

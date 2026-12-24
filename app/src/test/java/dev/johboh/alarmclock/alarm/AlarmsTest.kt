@@ -1,0 +1,248 @@
+package dev.johboh.alarmclock.alarm
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class AlarmsTest {
+    private val stockholm = ZoneId.of("Europe/Stockholm")
+    private var now = at("2026-12-24T21:00") // a Thursday
+
+    private val store = object : AlarmStore {
+        val rows = MutableStateFlow(emptyMap<Long, Alarm>())
+        override fun observeAll(): Flow<List<Alarm>> = rows.map { it.values.toList() }
+        override suspend fun all() = rows.value.values.toList()
+        override suspend fun get(id: Long) = rows.value[id]
+        override suspend fun insert(alarm: Alarm): Long {
+            val id = (rows.value.keys.maxOrNull() ?: 0) + 1
+            rows.value += id to alarm.copy(id = id)
+            return id
+        }
+        override suspend fun update(alarm: Alarm) {
+            if (alarm.id in rows.value) rows.value += alarm.id to alarm
+        }
+        override suspend fun delete(id: Long) {
+            rows.value -= id
+        }
+    }
+
+    /** What Android was told: when each alarm fires. */
+    private val android = mutableMapOf<Long, Long>()
+    private val scheduler = object : AlarmScheduler {
+        override fun set(id: Long, at: Long) {
+            android[id] = at
+        }
+        override fun cancel(id: Long) {
+            android -= id
+        }
+    }
+
+    private val rang = mutableListOf<Long>()
+    private val missed = mutableListOf<Long>()
+    private var changes = 0
+    private val alarms = Alarms(
+        store,
+        scheduler,
+        object : AlarmEvents {
+            override fun ring(alarm: Alarm) {
+                rang += alarm.id
+            }
+            override fun missed(alarm: Alarm, at: Long) {
+                missed += alarm.id
+            }
+            override fun changed() {
+                changes++
+            }
+        },
+        now = { now },
+    )
+
+    private fun at(text: String): ZonedDateTime = LocalDateTime.parse(text).atZone(stockholm)
+    private fun ms(text: String) = at(text).toInstant().toEpochMilli()
+
+    private fun add(hour: Int, minute: Int, days: Int = Days.ONCE) = runBlocking { alarms.save(Alarm(hour = hour, minute = minute, days = days)) }
+
+    /** Time passes until alarm [id] fires, as Android was told. */
+    private fun fire(id: Long, lateMs: Long = 0) = runBlocking {
+        now = java.time.Instant.ofEpochMilli(android.remove(id)!! + lateMs).atZone(now.zone)
+        alarms.fire(id)
+    }
+
+    @Test fun `a new alarm is on, and Android is told`() {
+        val alarm = add(7, 0)
+        assertEquals(ms("2026-12-25T07:00"), alarm.nextAt)
+        assertEquals(mapOf(alarm.id to alarm.nextAt), android.toMap())
+        assertEquals(1, changes)
+    }
+
+    @Test fun `once rings and turns itself off`() {
+        val id = add(7, 0).id
+        fire(id)
+        assertEquals(listOf(id), rang)
+        val after = runBlocking { alarms.get(id)!! }
+        assertFalse(after.enabled)
+        assertNull(after.nextAt)
+        assertTrue(android.isEmpty())
+    }
+
+    @Test fun `weekdays ring on Friday and then on Monday`() {
+        val id = add(7, 0, Days.WEEKDAYS).id
+        fire(id)
+        assertEquals(listOf(id), rang)
+        assertEquals(ms("2026-12-28T07:00"), android[id])
+        fire(id)
+        assertEquals(ms("2026-12-29T07:00"), android[id])
+        assertEquals(2, rang.size)
+    }
+
+    @Test fun `an alarm that comes a moment early rings, and only once`() {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        fire(id, lateMs = -500)
+        assertEquals(listOf(id), rang)
+        assertEquals(ms("2026-12-26T07:00"), android[id])
+    }
+
+    @Test fun `an alarm that comes much too early is set again`() {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        fire(id, lateMs = -60_000)
+        assertTrue(rang.isEmpty())
+        assertEquals(ms("2026-12-25T07:00"), android[id])
+    }
+
+    @Test fun `an alarm does not ring twice, or after it was turned off or deleted`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        fire(id)
+        alarms.fire(id)
+        assertEquals(1, rang.size)
+
+        alarms.setEnabled(id, false)
+        assertTrue(android.isEmpty())
+        now = now.plusDays(1)
+        alarms.fire(id)
+        alarms.delete(id)
+        alarms.fire(id)
+        assertEquals(1, rang.size)
+    }
+
+    @Test fun `turned on again it starts from now`() = runBlocking {
+        val id = add(7, 0).id
+        alarms.setEnabled(id, false)
+        now = at("2026-12-30T12:00")
+        assertEquals(ms("2026-12-31T07:00"), alarms.setEnabled(id, true)?.nextAt)
+    }
+
+    @Test fun `snooze rings again, and an alarm for once is then over`() = runBlocking {
+        val id = add(7, 0).id
+        fire(id)
+        val snoozed = alarms.snooze(id, 10)!!
+        assertTrue(snoozed.enabled && snoozed.snoozed)
+        assertEquals(ms("2026-12-25T07:10"), android[id])
+        fire(id)
+        assertEquals(2, rang.size)
+        val after = alarms.get(id)!!
+        assertFalse(after.enabled || after.snoozed)
+        assertTrue(android.isEmpty())
+    }
+
+    @Test fun `snooze does not move a repeating alarm`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        fire(id)
+        alarms.snooze(id, 10)
+        assertEquals(ms("2026-12-25T07:10"), android[id])
+        fire(id)
+        assertEquals(ms("2026-12-26T07:00"), android[id])
+    }
+
+    @Test fun `ending a snooze`() = runBlocking {
+        val once = add(7, 0).id
+        val daily = add(7, 0, Days.EVERY_DAY).id
+        fire(once)
+        fire(daily)
+        alarms.snooze(once, 10)
+        alarms.snooze(daily, 10)
+        alarms.cancelSnooze(once)
+        alarms.cancelSnooze(daily)
+        assertEquals(mapOf(daily to ms("2026-12-26T07:00")), android.toMap())
+        assertFalse(alarms.get(once)!!.enabled)
+        assertNull("not snoozed", alarms.cancelSnooze(daily))
+    }
+
+    @Test fun `snoozing an alarm that was deleted while it rang`() = runBlocking {
+        val id = add(7, 0).id
+        fire(id)
+        alarms.delete(id)
+        assertNull(alarms.snooze(id, 10))
+        assertTrue(android.isEmpty())
+    }
+
+    @Test fun `editing ends a snooze`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        fire(id)
+        val edited = alarms.save(alarms.snooze(id, 10)!!.copy(hour = 8))
+        assertFalse(edited.snoozed)
+        assertEquals(ms("2026-12-25T08:00"), android[id])
+    }
+
+    @Test fun `after a restart every alarm is set again`() = runBlocking {
+        val on = add(7, 0, Days.EVERY_DAY).id
+        val off = add(8, 0).id
+        alarms.setEnabled(off, false)
+        val snoozed = add(21, 0, Days.EVERY_DAY).id
+        now = at("2026-12-25T21:00")
+        val before = alarms.get(on)
+        fire(snoozed)
+        alarms.snooze(snoozed, 10)
+        // The first one came due on the way: that is another test.
+        alarms.save(before!!)
+        android.clear()
+
+        alarms.reschedule()
+        assertEquals(mapOf(on to ms("2026-12-26T07:00"), snoozed to ms("2026-12-25T21:10")), android.toMap())
+    }
+
+    @Test fun `a restart at the time of an alarm still rings it`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        android.clear()
+        now = at("2026-12-25T07:03")
+        alarms.reschedule()
+        assertEquals(listOf(id), rang)
+        assertEquals(ms("2026-12-26T07:00"), android[id])
+        // Android's own alarm, if it comes after all.
+        alarms.fire(id)
+        assertEquals(1, rang.size)
+    }
+
+    @Test fun `an alarm from when the phone was off is missed, not rung`() = runBlocking {
+        val once = add(7, 0).id
+        val daily = add(7, 0, Days.EVERY_DAY).id
+        now = at("2026-12-25T10:00")
+        alarms.reschedule()
+        assertTrue(rang.isEmpty())
+        assertEquals(listOf(once, daily), missed)
+        assertFalse(alarms.get(once)!!.enabled)
+        assertEquals(ms("2026-12-26T07:00"), android[daily])
+    }
+
+    @Test fun `in another time zone it rings at the same time of day`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        now = now.withZoneSameInstant(ZoneId.of("America/New_York"))
+        alarms.reschedule()
+        assertEquals(ZonedDateTime.parse("2026-12-25T07:00-05:00").toInstant().toEpochMilli(), android[id])
+    }
+
+    @Test fun `a clock that is set back moves the alarm`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        now = at("2026-12-24T05:00")
+        alarms.reschedule()
+        assertEquals(ms("2026-12-24T07:00"), android[id])
+    }
+}
