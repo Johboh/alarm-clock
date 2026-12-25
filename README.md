@@ -19,7 +19,7 @@ When you open the app, it looks for a newer release here, at most once an hour, 
 it. A setting turns that off. The app checks that the download is complete, newer, and signed with the same key as
 the app you have. Android asks once if Alarm Clock may install apps.
 
-To try new changes before they are released, choose Beta under "Which versions to install" in the settings. You then
+To try new changes before they are released, choose Beta in the settings, under **About and updates**. You then
 get the betas and the releases, whichever is newest. Android can't go back to an older version: if you choose Stable
 again, you keep the beta until the next release.
 

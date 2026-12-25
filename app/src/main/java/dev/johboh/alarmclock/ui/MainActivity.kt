@@ -24,7 +24,9 @@ import dev.johboh.alarmclock.system.DarkMode
 import dev.johboh.alarmclock.ui.edit.EditScreen
 import dev.johboh.alarmclock.ui.home.HomeScreen
 import dev.johboh.alarmclock.ui.log.LogScreen
+import dev.johboh.alarmclock.ui.settings.AboutScreen
 import dev.johboh.alarmclock.ui.settings.HassScreen
+import dev.johboh.alarmclock.ui.settings.RingSettingsScreen
 import dev.johboh.alarmclock.ui.settings.SettingsScreen
 import dev.johboh.alarmclock.ui.theme.AlarmClockTheme
 import dev.johboh.alarmclock.ui.update.UpdateDialog
@@ -40,6 +42,12 @@ private data class EditRoute(val id: Long = 0)
 
 @Serializable
 private object SettingsRoute
+
+@Serializable
+private object RingSettingsRoute
+
+@Serializable
+private object AboutRoute
 
 @Serializable
 private object HassRoute
@@ -92,11 +100,15 @@ class MainActivity : ComponentActivity() {
                     composable<SettingsRoute> {
                         SettingsScreen(
                             container,
+                            onOpenRing = { nav.navigate(RingSettingsRoute) },
                             onOpenHass = { nav.navigate(HassRoute) },
                             onOpenLog = { nav.navigate(LogRoute()) },
+                            onOpenAbout = { nav.navigate(AboutRoute) },
                             onBack = { nav.popBackStack() },
                         )
                     }
+                    composable<RingSettingsRoute> { RingSettingsScreen(container, onBack = { nav.popBackStack() }) }
+                    composable<AboutRoute> { AboutScreen(container, onBack = { nav.popBackStack() }) }
                     composable<LogRoute> { entry ->
                         LogScreen(
                             alarmId = entry.toRoute<LogRoute>().alarm,

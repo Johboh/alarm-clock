@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,10 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.johboh.alarmclock.ui.settings.SettingsGroup
+import dev.johboh.alarmclock.ui.settings.SettingsNote
+import dev.johboh.alarmclock.ui.settings.SettingsRadio
+import dev.johboh.alarmclock.ui.settings.SettingsSwitch
 import dev.johboh.alarmclock.update.ReleaseNote
 import dev.johboh.alarmclock.update.Updates
 
@@ -75,27 +77,39 @@ private fun WhatsNew(changes: List<ReleaseNote>) {
 
 private const val MAX_CHANGES_SHOWN = 8
 
-/** The version, and one button: Check for updates, or Update when there is one. */
+/** The version, which versions to install, and whether and when to look for them. */
 @Composable
-fun VersionSetting(updates: Updates, modifier: Modifier = Modifier) {
-    val state by updates.state.collectAsStateWithLifecycle()
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Version ${updates.currentVersion}", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                if (updates.supported) state.status ?: "Updates are downloaded from GitHub" else "Only the released app can update itself",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+fun UpdatesGroup(updates: Updates, betas: Boolean, onBetas: (Boolean) -> Unit, checkOnOpen: Boolean, onCheckOnOpen: (Boolean) -> Unit) =
+    SettingsGroup("Updates") {
+        val state by updates.state.collectAsStateWithLifecycle()
+        Text(
+            "Alarm Clock ${updates.currentVersion}",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        )
+        if (!updates.supported) {
+            SettingsNote("Only the released app can update itself.")
+            return@SettingsGroup
         }
-        when {
-            !updates.supported -> {}
-            state.available != null -> Button(onClick = updates::showPrompt, enabled = state.progress == null) { Text("Update") }
-            else -> OutlinedButton(onClick = updates::checkNow, enabled = !state.checking) { Text("Check for updates") }
+        SettingsNote("Which versions to install")
+        val idle = state.progress == null
+        SettingsRadio("Stable", "Only released versions. For most people.", selected = !betas, enabled = idle) { if (betas) onBetas(false) }
+        SettingsRadio(
+            "Beta",
+            "Also new changes that are not released yet. You can't go back to an older version.",
+            selected = betas,
+            enabled = idle,
+        ) { if (!betas) onBetas(true) }
+        SettingsNote(state.status ?: "Updates are downloaded from GitHub.")
+        state.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = updates::checkNow, enabled = !state.checking && idle) { Text("Check for updates") }
+            if (state.available != null) Button(onClick = updates::showPrompt, enabled = idle) { Text("Update") }
         }
+        SettingsSwitch(
+            "Check for updates when the app opens",
+            "At most once an hour. When this is off, the app only checks when you tap the button above.",
+            checkOnOpen,
+            onCheckOnOpen,
+        )
     }
-}

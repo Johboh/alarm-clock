@@ -7,6 +7,7 @@ Changes that are not released yet go under `## Unreleased`, at the top.
 
 - You can choose in the settings to get betas: versions with new changes, before they are released
 - When you turn off an alarm in another app, its time goes away at once. The app stays in the list, without an alarm
+- The settings are now in groups, with separate pages for how alarms ring, and for updates
 
 ## 0.4.0
 
