@@ -3,6 +3,17 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
+## 0.3.0
+
+- When you snooze an alarm, Home Assistant now gets the time at which it rings again. While an alarm rings, Home Assistant keeps its time until you dismiss it
+- Home Assistant can end a snooze: set input_datetime.skip_alarm_at to the time at which the alarm rings again
+- An alarm that was ringing when the phone was restarted now rings again
+- With headphones connected, you can choose if you also want to hear the alarm from the phone's speaker, or only in the headphones
+- You can now choose in the settings whether alarms vibrate, and still choose something else for a single alarm
+- You can choose if a ringing alarm fills the lock screen, or only shows a notification there
+- You can turn off the notification that tells you when Home Assistant has skipped an alarm
+- The texts in the app are clearer and use fuller sentences
+
 ## 0.2.0
 
 - Home Assistant now skips the alarm at an exact time, never by mistake the one after it. New: a sensor for it, input_datetime.skip_alarm_at, instead of the skip button. Automations that pressed the button have to set that time now, see the README
