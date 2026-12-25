@@ -15,6 +15,7 @@ import dev.johboh.alarmclock.alarm.nextCheck
 import dev.johboh.alarmclock.alarm.upcoming
 import dev.johboh.alarmclock.hass.HassClient
 import dev.johboh.alarmclock.hass.HassSettings
+import dev.johboh.alarmclock.hass.HassSkip
 import dev.johboh.alarmclock.hass.HassSync
 import dev.johboh.alarmclock.hass.HassWorker
 import dev.johboh.alarmclock.ring.RingService
@@ -31,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Also starts before the phone is unlocked, when only the device-protected storage can be read. */
@@ -67,8 +67,12 @@ class AppContainer(private val context: Context) : AlarmEvents {
     // Below: only once the phone is unlocked.
 
     val hassSettings by lazy { HassSettings(context) }
+    private val hassClient by lazy { HassClient() }
     val hass by lazy {
-        HassSync(alarms::all, hassSettings, HassClient(), hint = { LocalNetwork.failureHint(context, it.url.toString()) })
+        HassSync(alarms::all, hassSettings, hassClient, hint = { LocalNetwork.failureHint(context, it.url.toString()) })
+    }
+    val hassSkip by lazy {
+        HassSkip(alarms::all, hassSettings, hassClient, { settings.pressesDoneUntil }, { settings.pressesDoneUntil = it }, ::skipForHass)
     }
 
     val updates by lazy {
@@ -87,6 +91,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
 
     override fun ring(alarm: Alarm) {
         settings.lastRangAt = System.currentTimeMillis()
+        settings.pressesDoneUntil = settings.lastRangAt
         try {
             RingService.ring(context, alarm)
         } catch (e: Exception) {
@@ -106,9 +111,23 @@ class AppContainer(private val context: Context) : AlarmEvents {
 
     override suspend fun changed(byUser: Boolean) {
         // Home Assistant is to have what the user has just set, and not to wait for an alarm that rang.
-        if (byUser) settings.lastRangAt = 0
+        if (byUser) {
+            settings.lastRangAt = 0
+            // Nor may Home Assistant skip an alarm that was set after it asked for that.
+            settings.pressesDoneUntil = maxOf(settings.pressesDoneUntil, System.currentTimeMillis())
+        }
         refresh()
     }
+
+    private suspend fun skipForHass(alarm: Alarm) {
+        val at = alarm.ringsAt ?: return
+        val skipped = if (alarm.snoozed) alarms.cancelSnooze(alarm.id) else alarms.skip(alarm.id, at)
+        if (skipped == null) return
+        notifications.clearSnoozed(alarm.id)
+        notifications.showSkippedByHass(alarm, at)
+    }
+
+    private val unlocked get() = context.getSystemService(UserManager::class.java).isUserUnlocked
 
     /** Shows and sends what depends on the time, and comes back for the next such moment. */
     private suspend fun refresh() {
@@ -117,7 +136,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
             val all = alarms.all()
             val now = System.currentTimeMillis()
             notifications.showUpcoming(upcoming(all, now))
-            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt))
+            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt, askToSkip = unlocked && hassSettings.config.value.skipButton.isNotEmpty()))
             HassWorker.start(context)
         } catch (e: CancellationException) {
             throw e
@@ -135,7 +154,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
     suspend fun check() {
         refresh()
         // While the phone sleeps jobs wait, but for some seconds after this alarm the network can be used.
-        val unlocked = context.getSystemService(UserManager::class.java).isUserUnlocked
-        if (unlocked && HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) == 0L) withTimeoutOrNull(8_000) { hass.sync() }
+        if (!unlocked) return
+        hassSkip.check()
+        if (HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) == 0L) hass.sync()
     }
 }

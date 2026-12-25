@@ -81,10 +81,12 @@ class HassSync(
     }
 }
 
-/** Runs [HassSync] in the background, again and again until Home Assistant has the time. */
+/** Runs [HassSkip] and [HassSync] in the background, again and again until Home Assistant has the time. */
 class HassWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val result = applicationContext.container.hass.sync()
+        val container = applicationContext.container
+        container.hassSkip.check()
+        val result = container.hass.sync()
         return if (result is HassResult.Failed && result.retry) Result.retry() else Result.success()
     }
 

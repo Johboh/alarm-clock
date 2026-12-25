@@ -34,7 +34,7 @@ class Notifications(private val context: Context) {
             description = "When a snoozed alarm rings again"
         }
         val upcoming = NotificationChannel(CHANNEL_UPCOMING, "Upcoming alarm", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "The next alarm, from an hour before it rings, with a button to skip it"
+            description = "The next alarm, from an hour before it rings, with a button to skip it. Also when Home Assistant skipped one"
         }
         val missed = NotificationChannel(CHANNEL_MISSED, "Missed alarms", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "An alarm that nobody answered, or that could not ring because the phone was off"
@@ -95,6 +95,14 @@ class Notifications(private val context: Context) {
         }
     }
 
+    /** It rang nobody out of bed: tells why. [at] is when it would have rung. */
+    fun showSkippedByHass(alarm: Alarm, at: Long) = show(
+        ID_SKIPPED,
+        CHANNEL_UPCOMING,
+        title = "Skipped: ${formatTime(context, at)}" + if (alarm.label.isBlank()) "" else ", ${alarm.label}",
+        text = "Home Assistant asked for it.",
+    )
+
     fun showUnanswered(alarm: Alarm, minutes: Int) = show(
         ID_MISSED + alarm.id.toInt(),
         CHANNEL_MISSED,
@@ -148,6 +156,7 @@ class Notifications(private val context: Context) {
     companion object {
         const val ID_RINGING = 1
         private const val ID_UPCOMING = 2
+        private const val ID_SKIPPED = 3
         private const val CHANNEL_RINGING = "ringing"
         private const val CHANNEL_SNOOZED = "snoozed"
         private const val CHANNEL_UPCOMING = "upcoming"

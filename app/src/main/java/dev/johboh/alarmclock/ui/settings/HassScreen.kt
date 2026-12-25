@@ -71,10 +71,12 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     fun saveAndTest() {
         working = true
         result = null
-        form = form.copy(entityId = HassConfig.entity(form.entityId))
+        form = form.copy(entityId = HassConfig.entity(form.entityId), skipButton = HassConfig.button(form.skipButton))
         store.save(form)
         viewModelScope.launch {
-            val outcome = container.hass.sync(test = true)
+            val outcome = container.hass.sync(test = true).let { if (it is HassResult.Failed) it else container.hassSkip.check(test = true) }
+            // The app is to ask for the button before the next alarm.
+            container.changed(byUser = true)
             // No contact now: goes on trying in the background.
             if (outcome is HassResult.Failed && outcome.retry) HassWorker.start(app)
             result = outcome
@@ -175,8 +177,32 @@ fun HassScreen(onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val button = HassConfig.button(form.skipButton)
+            val buttonOk = button.isEmpty() || HassConfig.isButton(button)
+            OutlinedTextField(
+                value = form.skipButton,
+                onValueChange = { value -> viewModel.update { it.copy(skipButton = value) } },
+                label = { Text("Skip button (optional)") },
+                placeholder = { Text(HassConfig.EXAMPLE_BUTTON) },
+                supportingText = {
+                    Text(
+                        when {
+                            button.isEmpty() -> "A button in Home Assistant, pressed there to skip the next alarm. For example when you are already up."
+                            buttonOk -> "$button. The app looks if it was pressed 2 minutes before an alarm, and again just before it."
+                            else -> "A button, such as ${HassConfig.EXAMPLE_BUTTON}"
+                        },
+                    )
+                },
+                isError = !buttonOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = viewModel::saveAndTest, enabled = form.copy(entityId = entity).complete && url != null && !viewModel.working) {
+                Button(
+                    onClick = viewModel::saveAndTest,
+                    enabled = form.copy(entityId = entity).complete && buttonOk && url != null && !viewModel.working,
+                ) {
                     Text(if (viewModel.working) "Sending…" else "Save and send")
                 }
                 if (form != HassConfig(skipAtOnce = form.skipAtOnce)) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove") }
@@ -188,7 +214,7 @@ fun HassScreen(onBack: () -> Unit) {
                     "Home Assistant has it: " + when (val sent = status[form.entityId]?.sent) {
                         null, NO_ALARM -> "no alarm."
                         else -> formatDayAndTime(context, sent * 1000) + "."
-                    },
+                    } + if (form.skipButton.isEmpty()) "" else " The skip button is there.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )

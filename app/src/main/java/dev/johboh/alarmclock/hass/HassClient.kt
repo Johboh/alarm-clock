@@ -21,6 +21,7 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 
 sealed interface HassResult {
@@ -29,6 +30,9 @@ sealed interface HassResult {
     /** [message] is for the user. [retry] is false when it takes the user to put it right. */
     data class Failed(val message: String, val retry: Boolean) : HassResult
 }
+
+/** When a button was pressed last, in epoch milliseconds. Null if it never was, or if [result] is a failure. */
+data class Press(val at: Long?, val result: HassResult)
 
 /**
  * Sets a date and time helper in Home Assistant, in the same way as the hassalarm app: with the service
@@ -42,19 +46,37 @@ class HassClient(
         .build(),
 ) {
     /** Sets [entity] to [time], in epoch seconds, and checks that Home Assistant has it. */
-    suspend fun send(config: HassConfig, entity: String, time: Long): HassResult = withContext(Dispatchers.IO) {
+    suspend fun send(config: HassConfig, entity: String, time: Long): HassResult = contact(config) { base ->
+        val body = buildJsonObject {
+            put("entity_id", entity)
+            put("timestamp", time)
+        }
+        val set = Request.Builder()
+            .url(base.at("api", "services", "input_datetime", "set_datetime"))
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+        val result = call(config, set) { HassResult.Ok }
+        // Home Assistant says OK even if there is no such helper.
+        if (result == HassResult.Ok) verify(config, base, entity, time) else result
+    }
+
+    /** When the button [entity] was pressed last. */
+    suspend fun pressed(config: HassConfig, entity: String): Press {
+        var at: Long? = null
+        val result = contact(config) { base ->
+            call(config, Request.Builder().url(base.at("api", "states", entity)), missing = "Home Assistant has no $entity") {
+                val state = Json.parseToJsonElement(it.body.string()).jsonObject["state"]?.jsonPrimitive?.content
+                // "unknown" until it is pressed for the first time.
+                at = state?.let { runCatching { OffsetDateTime.parse(state).toInstant().toEpochMilli() }.getOrNull() }
+                HassResult.Ok
+            }
+        }
+        return Press(at, result)
+    }
+
+    private suspend fun contact(config: HassConfig, block: (HttpUrl) -> HassResult): HassResult = withContext(Dispatchers.IO) {
         val base = config.url ?: return@withContext HassResult.Failed("\"${config.address}\" is not an address", retry = false)
         try {
-            val body = buildJsonObject {
-                put("entity_id", entity)
-                put("timestamp", time)
-            }
-            val set = Request.Builder()
-                .url(base.at("api", "services", "input_datetime", "set_datetime"))
-                .post(body.toString().toRequestBody("application/json".toMediaType()))
-            val result = call(config, set) { HassResult.Ok }
-            // Home Assistant says OK even if there is no such helper.
-            if (result == HassResult.Ok) verify(config, base, entity, time) else result
+            block(base)
         } catch (e: IOException) {
             HassResult.Failed("No contact with Home Assistant at $base: ${reason(e)}", retry = true)
         } catch (e: IllegalArgumentException) {

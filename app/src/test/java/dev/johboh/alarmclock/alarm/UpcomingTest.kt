@@ -27,6 +27,18 @@ class UpcomingTest {
         assertNull(nextCheck(listOf(alarm(30), alarm(100, enabled = false)), now, rangAt = 0))
     }
 
+    @Test fun `it asks Home Assistant shortly before an alarm that it can skip`() {
+        val alarm = alarm(30).copy(publish = true)
+        val at = alarm.nextAt!!
+        assertEquals(at - 120_000, nextCheck(listOf(alarm), now, rangAt = 0, askToSkip = true))
+        assertEquals(at - 30_000, nextCheck(listOf(alarm), at - 120_000, rangAt = 0, askToSkip = true))
+        assertNull(nextCheck(listOf(alarm), at - 30_000, rangAt = 0, askToSkip = true))
+        assertNull(nextCheck(listOf(alarm.copy(publish = false)), now, rangAt = 0, askToSkip = true))
+        // Before the end of a snooze too.
+        val snoozed = alarm(600).copy(publish = true, snoozedUntil = now + 10 * minute)
+        assertEquals(now + 8 * minute, nextCheck(listOf(snoozed), now, rangAt = 0, askToSkip = true))
+    }
+
     @Test fun `it looks again when a time needn't be held any more`() {
         assertEquals(now - minute + HassSync.HOLD_MS, nextCheck(listOf(alarm(300)), now, rangAt = now - minute))
         val skipping = alarm(300).copy(skippedAt = now + 10 * minute)

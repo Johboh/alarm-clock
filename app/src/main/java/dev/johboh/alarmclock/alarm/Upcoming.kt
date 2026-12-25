@@ -1,6 +1,7 @@
 package dev.johboh.alarmclock.alarm
 
 import dev.johboh.alarmclock.hass.HassSync
+import dev.johboh.alarmclock.hass.SKIP_CHECKS_MS
 
 /** How long before an alarm its notification comes, with the button to skip it. */
 const val UPCOMING_MS = 60 * 60 * 1000L
@@ -12,9 +13,11 @@ fun upcoming(alarms: List<Alarm>, now: Long): Alarm? =
 /**
  * The first time after [now] at which something other than ringing is to be done, or null: an alarm is an hour
  * away, or the time of a ringing alarm ([rangAt]) or a skipped one needn't be held for Home Assistant any more.
+ * With [askToSkip] also just before an alarm that Home Assistant can skip.
  */
-fun nextCheck(alarms: List<Alarm>, now: Long, rangAt: Long): Long? {
+fun nextCheck(alarms: List<Alarm>, now: Long, rangAt: Long, askToSkip: Boolean = false): Long? {
     val on = alarms.filter { it.enabled }
     val held = on.mapNotNull { it.skippedAt } + rangAt
-    return (on.mapNotNull { it.nextAt?.minus(UPCOMING_MS) } + held.map { it + HassSync.HOLD_MS }).filter { it > now }.minOrNull()
+    val ask = if (!askToSkip) emptyList() else on.filter { it.publish }.mapNotNull { it.ringsAt }.flatMap { at -> SKIP_CHECKS_MS.map { at - it } }
+    return (on.mapNotNull { it.nextAt?.minus(UPCOMING_MS) } + held.map { it + HassSync.HOLD_MS } + ask).filter { it > now }.minOrNull()
 }

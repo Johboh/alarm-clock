@@ -68,6 +68,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong(KEY_LAST_RANG, 0)
         set(value) = prefs.edit { putLong(KEY_LAST_RANG, value) }
 
+    /** Presses of the button in Home Assistant before this are of no use any more, see HassSkip. */
+    var pressesDoneUntil: Long
+        get() = prefs.getLong(KEY_PRESSES_DONE, 0)
+        set(value) = prefs.edit { putLong(KEY_PRESSES_DONE, value) }
+
     private companion object {
         const val KEY_SNOOZE = "snooze_minutes"
         const val KEY_SILENCE = "silence_after_minutes"
@@ -75,5 +80,6 @@ class AppSettings(context: Context) {
         const val KEY_UPDATE_CHECK = "update_check"
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
+        const val KEY_PRESSES_DONE = "presses_done_until"
     }
 }

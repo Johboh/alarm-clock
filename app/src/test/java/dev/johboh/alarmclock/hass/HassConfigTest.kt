@@ -78,6 +78,13 @@ class HassConfigTest {
         )
     }
 
+    @Test fun `the skip button can be typed in short`() {
+        assertEquals("input_button.skip_next_alarm", HassConfig.button(" Skip next alarm"))
+        assertEquals("button.awake", HassConfig.button("button.awake"))
+        assertEquals("", HassConfig.button(" "))
+        assertEquals(listOf(true, true, false, false), listOf("input_button.a", "button.a", "input_boolean.a", "").map(HassConfig::isButton))
+    }
+
     @Test fun `a snooze is not published`() {
         assertEquals(mapOf("input_datetime.all" to 5_000L), timesToPublish(listOf(alarm(5_000_000).copy(snoozedUntil = 1_000_000)), config, now = 0))
         val once = alarm(null).copy(enabled = true, snoozedUntil = 1_000_000)

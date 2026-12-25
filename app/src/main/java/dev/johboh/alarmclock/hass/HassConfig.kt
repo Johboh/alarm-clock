@@ -20,6 +20,8 @@ data class HassConfig(
     val entityId: String = DEFAULT_ENTITY,
     /** A skipped alarm makes way for the next one at once. Off: only when its time has passed. */
     val skipAtOnce: Boolean = true,
+    /** The button in Home Assistant that skips the next alarm, see [HassSkip]. Empty: there is none. */
+    val skipButton: String = "",
 ) {
     val complete: Boolean get() = address.isNotBlank() && token.isNotBlank() && isEntity(entityId)
 
@@ -44,11 +46,23 @@ data class HassConfig(
 
         /** [typed] as an entity id: "Next alarm" and "next_alarm" are input_datetime.next_alarm too. */
         fun entity(typed: String): String {
-            val id = typed.trim().lowercase().replace(Regex("[ -]+"), "_")
+            val id = plainId(typed)
             return if (id.isEmpty() || '.' in id) id else DOMAIN + id
         }
 
         fun isEntity(id: String): Boolean = Regex("""input_datetime\.[a-z0-9_]+""").matches(id)
+
+        const val EXAMPLE_BUTTON = "input_button.skip_next_alarm"
+
+        /** The same for a button. Empty stays empty. */
+        fun button(typed: String): String {
+            val id = plainId(typed)
+            return if (id.isEmpty() || '.' in id) id else "input_button.$id"
+        }
+
+        fun isButton(id: String): Boolean = Regex("""(input_)?button\.[a-z0-9_]+""").matches(id)
+
+        private fun plainId(typed: String) = typed.trim().lowercase().replace(Regex("[ -]+"), "_")
     }
 }
 
@@ -142,6 +156,7 @@ class HassSettings(context: Context) : HassStore {
             token = prefs.getString("token", null).orEmpty(),
             entityId = prefs.getString("entity_id", null) ?: HassConfig.DEFAULT_ENTITY,
             skipAtOnce = prefs.getBoolean("skip_at_once", true),
+            skipButton = prefs.getString("skip_button", null).orEmpty(),
         ),
     )
     override val config = _config.asStateFlow()
@@ -158,6 +173,7 @@ class HassSettings(context: Context) : HassStore {
             putString("token", config.token)
             putString("entity_id", config.entityId)
             putBoolean("skip_at_once", config.skipAtOnce)
+            putString("skip_button", config.skipButton)
         }
         _config.value = config
         // What the old Home Assistant knew says nothing about another one.
