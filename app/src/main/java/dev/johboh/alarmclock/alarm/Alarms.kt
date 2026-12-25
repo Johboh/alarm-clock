@@ -157,6 +157,23 @@ class Alarms(
         }
     }
 
+    /**
+     * [alarm] rang when the phone was restarted, and nobody had answered it. Rings it again, or reports it as missed
+     * if that is too long ago.
+     */
+    suspend fun ringAgain(alarm: Alarm) = change(byUser = false) {
+        val at = alarm.ringsAt
+        // Deleted or snoozed in the last moment.
+        if (at == null || store.get(alarm.id)?.snoozed != false) return@change
+        if (now().ms() - at <= RING_LATE_MS) {
+            log.warn("${alarm.logName}: rings again, as it was interrupted before somebody answered. It was set for ${logTime(at)}")
+            events.ring(alarm)
+        } else {
+            log.error("${alarm.logName}: missed. It was interrupted before somebody answered, and was set for ${logTime(at)}")
+            events.missed(alarm, at)
+        }
+    }
+
     /** Rings again in [minutes]. Returns the alarm, or null if it was deleted while it rang. */
     suspend fun snooze(id: Long, minutes: Int): Alarm? = change(byUser = false) {
         val until = now().plusMinutes(minutes.toLong()).ms()

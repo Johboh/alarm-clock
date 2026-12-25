@@ -24,6 +24,7 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     val alarms = container.alarms.observeAll().stateIn(viewModelScope, whileShown, null)
     val hass = container.hassSettings.config
     val hassStatus = container.hassSettings.status
+    val ringing = container.settings.ringing
 
     /** Changes with the minute. */
     val now = flow {

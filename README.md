@@ -91,10 +91,13 @@ which has the first of their times.
 
 ### What the sensor has
 
-- The time of the next alarm, as soon as you save it or turn it on. A snooze doesn't change it: the sensor only has
-  the times you set, not when a snooze ends.
-- While an alarm rings, and for 90 seconds from when it started, the time of that alarm. This gives automations that
-  look at the clock once a minute the time to see it. If you change an alarm in the meantime, that is sent at once.
+- The time at which an alarm rings next, as soon as you save it or turn it on.
+- While an alarm rings, the time of that alarm, until you snooze or dismiss it or it stops by itself. If you are very
+  fast, the sensor waits until 10 seconds after the alarm began to ring. An automation at the time of the alarm then
+  also runs if the clock of Home Assistant is a little behind.
+- After a snooze, the time at which it rings again: if you snooze the alarm of 07:00 for 10 minutes, the sensor has
+  07:10. An automation at the time of the alarm runs again then. After you dismiss the alarm, the sensor has the next
+  one.
 - Never a skipped alarm: as soon as you skip one, the sensor has the one after it. What was skipped is in
   [a sensor of its own](#know-what-was-skipped).
 - `1970-01-01 00:00:01` (UTC) when no alarm is on, because a date and time helper can't be empty.
@@ -133,7 +136,8 @@ automation:
 ### Skip an alarm from Home Assistant
 
 Home Assistant can skip an alarm, for example because it sees that you are already up. It does that by writing the
-time of that alarm in a second date and time helper.
+time of that alarm in a second date and time helper. In the same way it can end a snooze, so that the alarm doesn't
+ring again.
 
 In Home Assistant, make one like the first and name it `Skip alarm at`. It becomes `input_datetime.skip_alarm_at`,
 which is what the app uses unless you change it in the settings. Or in `configuration.yaml`:
@@ -184,7 +188,9 @@ How it works:
   time.
 - It can be a later time than that of the next alarm, such as the day after tomorrow. The alarms before it still ring.
 - Only alarms with **Tell Home Assistant about this alarm** can be skipped. A repeating alarm skips that one time, and
-  an alarm that rings once is turned off. A snooze goes on.
+  an alarm that rings once is turned off.
+- If the time is that at which a snoozed alarm rings again, the snooze ends and the alarm is dismissed. That is no
+  skip, as the alarm has rung, so it isn't told as [a skipped alarm](#know-what-was-skipped).
 - A notification says what was skipped. If you don't want it, tap **Notify me when Home Assistant skips an
   alarm** in the settings, and turn it off on the page of Android that opens.
 - Without the helper, or with the field left empty, everything else works as before.
@@ -228,7 +234,8 @@ automation:
 ```
 
 - It is only set when an alarm is really skipped, and only for alarms with **Tell Home Assistant about this
-  alarm**. Turning an alarm off, changing or deleting it is not a skip.
+  alarm**. Turning an alarm off, changing or deleting it, or
+  ending a snooze is not a skip.
 - If you tap **Don't skip** for the alarm that it has, or turn on again an alarm that rings once, it goes back to
   `1970-01-01 00:00:01` (UTC), as for no alarm.
 - The app sets it once and leaves it alone after that, so an automation can clear it. Without contact with Home
@@ -245,10 +252,13 @@ and so also the alarms of this app. If you use both, give them different sensors
 - Every alarm is set with `AlarmManager.setAlarmClock`, the one kind of alarm that Android never delays or groups,
   also while the phone sleeps. Android shows it as the next alarm on the lock screen.
 - The alarms are set again after a restart, an update, and a change of the clock or the time zone. They ring after a
-  restart even before you unlock the phone.
-- If the chosen sound can't be played, the phone's alarm sound is used, and if that fails too, a beep in the app.
+  restart even before you unlock the phone. Home Assistant is told as soon as you have unlocked it: until then Android
+  keeps the address and the token locked.
+- If the chosen sound can't be played, the phone's alarm sound is used, and if that fails too, a beep in the app. The
+  beep is also what you hear if the phone was restarted and not unlocked yet, unless you chose a sound for the alarm.
 - An alarm whose time passed while the phone was off rings when it starts, if that is within 30 minutes. If not, a
-  notification says that it was missed.
+  notification says that it was missed. The same goes for a snooze, and for an alarm that was ringing when the phone
+  went off: it rings again.
 
 What no app can do anything about: a phone that is off doesn't ring, and neither does an app after **Force stop** in
 Android's settings, until you open it again.

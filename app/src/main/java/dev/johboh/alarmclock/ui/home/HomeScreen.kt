@@ -63,6 +63,7 @@ import dev.johboh.alarmclock.hass.HassConfig
 import dev.johboh.alarmclock.hass.PublishState
 import dev.johboh.alarmclock.hass.publishErrors
 import dev.johboh.alarmclock.hass.publishState
+import dev.johboh.alarmclock.hass.whileRinging
 import dev.johboh.alarmclock.system.LocalNetwork
 import dev.johboh.alarmclock.system.SystemStatus
 import dev.johboh.alarmclock.ui.HassHouse
@@ -86,6 +87,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
     val status by viewModel.status.collectAsStateWithLifecycle()
     val hass by viewModel.hass.collectAsStateWithLifecycle()
     val hassStatus by viewModel.hassStatus.collectAsStateWithLifecycle()
+    val ringing by viewModel.ringing.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshStatus()
@@ -122,6 +124,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
             val target = ids.indexOf(to.key)
             if (target >= 0 && ids.remove(from.key)) order = ids.apply { add(target, from.key as Long) }
         }
+        val forHass = list.map { it.whileRinging(ringing) }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -135,7 +138,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                 }
             }
             if (list.any { it.publish }) item(key = "hass") {
-                HassWarning(hass, publishErrors(list, hass, hassStatus), onOpenHass)
+                HassWarning(hass, publishErrors(forHass, hass, hassStatus), onOpenHass)
             }
             items(list, key = { it.id }) { alarm ->
                 fun move(by: Int): Boolean {
@@ -158,7 +161,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                         dragging = dragging,
                         alarm = alarm,
                         now = now,
-                        hass = publishState(alarm, list, hass, hassStatus),
+                        hass = publishState(alarm.whileRinging(ringing), forHass, hass, hassStatus),
                         onClick = { onEdit(alarm.id) },
                         onEnabledChange = { viewModel.setEnabled(alarm, it) },
                         onCancelSnooze = { viewModel.cancelSnooze(alarm) },

@@ -58,6 +58,42 @@ class AlarmsTest {
         assertEquals(1, changes)
     }
 
+    @Test fun `an alarm that was interrupted by a restart rings again`() = runBlocking {
+        val daily = add(7, 0, Days.EVERY_DAY)
+        fire(daily.id)
+        now = now.plusMinutes(5)
+        alarms.ringAgain(daily)
+        alarms.reschedule()
+        assertEquals("once more, and only once", listOf(daily.id, daily.id), rang)
+        assertEquals(mapOf(daily.id to ms("2026-12-26T07:00")), android.toMap())
+
+        // One for once is off by then.
+        val once = add(8, 0)
+        fire(once.id)
+        alarms.ringAgain(once)
+        assertEquals(listOf(once.id, once.id), rang.drop(2))
+        assertTrue(missed.isEmpty())
+    }
+
+    @Test fun `it doesn't if that is long ago, or it was answered`() = runBlocking {
+        val daily = add(7, 0, Days.EVERY_DAY)
+        fire(daily.id)
+        now = now.plusMinutes(31)
+        alarms.ringAgain(daily)
+        assertEquals(listOf(daily.id), rang)
+        assertEquals(listOf(daily.id), missed)
+
+        now = at("2026-12-26T06:59")
+        val saturday = alarms.get(daily.id)!!
+        fire(daily.id)
+        alarms.snooze(daily.id, 10)
+        alarms.ringAgain(saturday)
+        alarms.delete(daily.id)
+        alarms.ringAgain(saturday)
+        assertEquals(listOf(daily.id, daily.id), rang)
+        assertEquals(listOf(daily.id), missed)
+    }
+
     @Test fun `once rings and turns itself off`() {
         val id = add(7, 0).id
         fire(id)

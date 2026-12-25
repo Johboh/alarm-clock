@@ -2,10 +2,12 @@ package dev.johboh.alarmclock.system
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.hass.SkipReport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.Json
 
 /** The settings that count for every alarm. */
 data class RingSettings(
@@ -76,6 +78,22 @@ class AppSettings(context: Context) {
         _darkMode.value = mode
     }
 
+    private val _ringing = MutableStateFlow(
+        prefs.getString(KEY_RINGING, null)?.let { runCatching { Json.decodeFromString(Alarm.serializer(), it) }.getOrNull() },
+    )
+
+    /**
+     * The alarm that rings now, as it was when it began, until somebody answers or it stops by itself. Also after a
+     * restart of the phone: then nobody has answered yet.
+     */
+    val ringing: StateFlow<Alarm?> = _ringing.asStateFlow()
+
+    fun setRinging(alarm: Alarm?) {
+        if (alarm == _ringing.value) return
+        prefs.edit { putString(KEY_RINGING, alarm?.let { Json.encodeToString(Alarm.serializer(), it) }) }
+        _ringing.value = alarm
+    }
+
     /** When an alarm last started to ring, or 0 if the user has changed an alarm since. */
     var lastRangAt: Long
         get() = prefs.getLong(KEY_LAST_RANG, 0)
@@ -109,6 +127,7 @@ class AppSettings(context: Context) {
         const val KEY_UPDATE_CHECK = "update_check"
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
+        const val KEY_RINGING = "ringing"
         const val KEY_SKIP_HANDLED = "skip_handled"
         const val KEY_SKIPPED = "skipped_time"
         const val KEY_SKIPPED_SENT = "skipped_time_sent"

@@ -49,7 +49,16 @@ class HassSkippedTest {
     )
     private val client = HassClient()
     private val sync = HassSync(alarms::all, store, client, now = { now.toInstant().toEpochMilli() })
-    private val skip = HassSkip(alarms::all, store, client, { handled }, { handled = it }, { alarm, at -> alarms.skip(alarm.id, at) }, now = { now })
+    private val skip = HassSkip(
+        alarms::all,
+        store,
+        client,
+        { handled },
+        { handled = it },
+        { alarm, at -> alarms.skip(alarm.id, at) },
+        { alarms.cancelSnooze(it.id) },
+        now = { now },
+    )
     private var skipped = start()
 
     private fun start() = HassSkipped(

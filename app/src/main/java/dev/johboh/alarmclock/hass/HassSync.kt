@@ -131,11 +131,11 @@ class HassSync(
 
     companion object {
         /**
-         * How long the time of a ringing alarm stays in Home Assistant. Automations compare it with the
-         * clock, which they see once a minute: the next time must not replace it before they have looked.
-         * What the user changes in the meantime ends this, and is sent at once.
+         * How long the time of a ringing alarm stays in Home Assistant at least, however fast somebody snoozes or
+         * dismisses it. If the clock there is some seconds behind, an automation at that time has yet to start.
+         * What the user changes in the app in the meantime ends this, and is sent at once.
          */
-        const val HOLD_MS = 90_000L
+        const val HOLD_MS = 10_000L
 
         /** For so long the answer of Home Assistant counts, whatever it was. */
         private const val FRESH_MS = 5_000L

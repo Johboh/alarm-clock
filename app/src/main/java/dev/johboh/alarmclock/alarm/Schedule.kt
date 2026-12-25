@@ -62,6 +62,10 @@ fun Alarm.occurrenceAt(at: Long, now: ZonedDateTime): Long? {
     return time?.takeIf { it > now.toInstant().toEpochMilli() && it / 60_000 == at / 60_000 }
 }
 
+/** Whether a snooze of this alarm ends in the same minute as [at], and hasn't yet. */
+fun Alarm.isSnoozedUntil(at: Long, now: ZonedDateTime): Boolean =
+    enabled && snoozedUntil != null && snoozedUntil > now.toInstant().toEpochMilli() && snoozedUntil / 60_000 == at / 60_000
+
 fun Alarm.isSkippedAt(at: Long, zone: ZoneId): Boolean = dayOf(at, zone) in skippedDays
 
 /** The day of [at], counted from 1970. */

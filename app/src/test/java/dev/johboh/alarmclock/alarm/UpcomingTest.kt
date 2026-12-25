@@ -34,12 +34,13 @@ class UpcomingTest {
         assertEquals(at - 30_000, nextCheck(listOf(alarm), at - 120_000, rangAt = 0, askToSkip = true))
         assertNull(nextCheck(listOf(alarm), at - 30_000, rangAt = 0, askToSkip = true))
         assertNull(nextCheck(listOf(alarm.copy(publish = false)), now, rangAt = 0, askToSkip = true))
-        // Not before the end of a snooze, which Home Assistant knows nothing about.
-        val snoozed = alarm(30).copy(publish = true, snoozedUntil = now + 10 * minute)
-        assertEquals(at - 120_000, nextCheck(listOf(snoozed), now, rangAt = 0, askToSkip = true))
+        // Also before the end of a snooze, which Home Assistant can end too.
+        val snoozed = alarm(300).copy(publish = true, snoozedUntil = now + 10 * minute)
+        assertEquals(now + 8 * minute, nextCheck(listOf(snoozed), now, rangAt = 0, askToSkip = true))
+        assertEquals(now + 8 * minute, nextCheck(listOf(snoozed.copy(nextAt = null)), now, rangAt = 0, askToSkip = true))
     }
 
     @Test fun `it looks again when a time needn't be held any more`() {
-        assertEquals(now - minute + HassSync.HOLD_MS, nextCheck(listOf(alarm(300)), now, rangAt = now - minute))
+        assertEquals(now - 5_000 + HassSync.HOLD_MS, nextCheck(listOf(alarm(300)), now, rangAt = now - 5_000))
     }
 }

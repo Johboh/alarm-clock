@@ -2,6 +2,7 @@ package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.alarm.isSkippedAt
+import dev.johboh.alarmclock.alarm.isSnoozedUntil
 import dev.johboh.alarmclock.alarm.occurrenceAt
 import dev.johboh.alarmclock.log.LogLevel
 import dev.johboh.alarmclock.log.Logger
@@ -30,8 +31,8 @@ sealed interface SkipDecision {
     data object NoMatch : SkipDecision
     data object SkippedAlready : SkipDecision
 
-    /** Mostly one alarm, but several can ring at the same minute. */
-    data class Skip(val alarms: List<Alarm>) : SkipDecision
+    /** Mostly one alarm, but several can ring at the same minute. The [snoozed] ones only lose their snooze. */
+    data class Skip(val alarms: List<Alarm>, val snoozed: List<Alarm> = emptyList()) : SkipDecision
 }
 
 /**
@@ -44,8 +45,9 @@ fun skipDecision(seconds: Long?, handled: Long?, alarms: List<Alarm>, now: Zoned
     val at = seconds * 1000
     val matches = alarms.filter { it.publish && it.occurrenceAt(at, now) != null }
     val toSkip = matches.filterNot { it.isSkippedAt(at, now.zone) }
+    val snoozed = alarms.filter { it.publish && it.isSnoozedUntil(at, now) }
     return when {
-        toSkip.isNotEmpty() -> SkipDecision.Skip(toSkip)
+        toSkip.isNotEmpty() || snoozed.isNotEmpty() -> SkipDecision.Skip(toSkip, snoozed)
         matches.isNotEmpty() -> SkipDecision.SkippedAlready
         at <= now.toInstant().toEpochMilli() -> SkipDecision.Past
         else -> SkipDecision.NoMatch
@@ -53,9 +55,9 @@ fun skipDecision(seconds: Long?, handled: Long?, alarms: List<Alarm>, now: Zoned
 }
 
 /**
- * Lets Home Assistant skip an alarm, by setting a date and time helper there to when it rings. The app looks at it
- * some times before an alarm, and whenever it is in contact anyway, instead of keeping a connection that a sleeping
- * phone would lose. Without an answer the alarm rings.
+ * Lets Home Assistant skip an alarm or end a snooze, by setting a date and time helper there to when it rings. The
+ * app looks at it some times before an alarm, and whenever it is in contact anyway, instead of keeping a connection
+ * that a sleeping phone would lose. Without an answer the alarm rings.
  */
 class HassSkip(
     private val alarms: suspend () -> List<Alarm>,
@@ -66,6 +68,8 @@ class HassSkip(
     private val setHandled: (Long) -> Unit,
     /** Skips an alarm at the given time, in epoch milliseconds. */
     private val skip: suspend (Alarm, Long) -> Unit,
+    /** Ends the snooze of an alarm, which is no skip: the alarm has rung. */
+    private val cancelSnooze: suspend (Alarm) -> Unit,
     private val log: Logger = Logger.NONE,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
@@ -86,11 +90,11 @@ class HassSkip(
             line(LogLevel.ERROR, message, always = false)
             return HassResult.Failed(message, retry = false)
         }
-        val next = published.filter { alarm -> alarm.enabled && alarm.nextAt.let { it != null && it > nowMs() } }.minByOrNull { it.nextAt!! }
+        val next = published.filter { alarm -> alarm.enabled && alarm.ringsAt.let { it != null && it > nowMs() } }.minByOrNull { it.ringsAt!! }
         if (!test && next == null) return HassResult.Ok
 
         // Several things can ask for this at the same moment. Just before an alarm every try counts.
-        val soon = next != null && next.nextAt!! - nowMs() <= SKIP_CHECKS_MS.max() + 60_000
+        val soon = next != null && next.ringsAt!! - nowMs() <= SKIP_CHECKS_MS.max() + 60_000
         if (!test && nowMs() - askedAt in 0..FRESH_MS && (lastResult !is HassResult.Failed || !soon)) return lastResult
 
         val (seconds, result) = client.readOptional(config, entity)
@@ -123,6 +127,10 @@ class HassSkip(
                 for (alarm in decision.alarms) {
                     line(LogLevel.INFO, "$entity: has $time. Skips ${alarm.logName}, ${logTime(seconds!! * 1000, now.zone)}", always = true)
                     skip(alarm, seconds * 1000)
+                }
+                for (alarm in decision.snoozed) {
+                    line(LogLevel.INFO, "$entity: has $time. Ends the snooze of ${alarm.logName}", always = true)
+                    cancelSnooze(alarm)
                 }
                 // Last: if the app ends before this, the alarm is found skipped the next time.
                 setHandled(seconds!!)

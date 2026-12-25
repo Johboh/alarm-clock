@@ -53,6 +53,7 @@ class HassSkipTest {
         { handled },
         { handled = it },
         { alarm, at -> alarms.skip(alarm.id, at) },
+        { alarms.cancelSnooze(it.id) },
         { level, message, _ -> log += "$level $message" },
         { now },
     )

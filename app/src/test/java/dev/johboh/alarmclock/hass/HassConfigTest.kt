@@ -114,15 +114,30 @@ class HassConfigTest {
         assertFalse(HassConfig(skippedEntityId = HassConfig.DEFAULT_SKIP_ENTITY).skippingOk)
     }
 
-    @Test fun `a snooze is not published`() {
-        assertEquals(mapOf("input_datetime.all" to 5_000L), timesToPublish(listOf(alarm(5_000_000).copy(snoozedUntil = 1_000_000)), config))
+    @Test fun `the end of a snooze is the next time, as it rings then`() {
+        val snoozed = alarm(5_000_000).copy(snoozedUntil = 1_000_000)
+        assertEquals(mapOf("input_datetime.all" to 1_000L), timesToPublish(listOf(snoozed), config))
         val once = alarm(null).copy(enabled = true, snoozedUntil = 1_000_000)
-        assertEquals(mapOf("input_datetime.all" to NO_ALARM), timesToPublish(listOf(once), config))
+        assertEquals(mapOf("input_datetime.all" to 1_000L), timesToPublish(listOf(once), config))
+        assertEquals(PublishState.SENT, publishState(once, listOf(once), config, mapOf("input_datetime.all" to HassStatus(sent = 1_000))))
+        // Unless another one rings before that.
+        assertEquals(mapOf("input_datetime.all" to 900L), timesToPublish(listOf(snoozed, alarm(900_000)), config))
+    }
+
+    @Test fun `a ringing alarm keeps its time`() {
+        val before = alarm(1_000_000).copy(id = 1)
+        val stored = before.copy(nextAt = 9_000_000)
+        val other = alarm(5_000_000).copy(id = 2)
+        assertEquals(1_000_000L, stored.whileRinging(before).ringsAt)
+        assertEquals("rang after a snooze", 1_500_000L, stored.whileRinging(stored.copy(snoozedUntil = 1_500_000)).ringsAt)
+        assertEquals("was for once", 1_000_000L, stored.copy(enabled = false, nextAt = null).whileRinging(before).ringsAt)
+        assertEquals(other, other.whileRinging(before))
+        assertEquals(stored, stored.whileRinging(null))
     }
 
     @Test fun `the time of a ringing alarm is held for a while`() {
         assertEquals(HassSync.HOLD_MS, HassSync.holdFor(rangAt = 1_000, now = 1_000))
-        assertEquals(HassSync.HOLD_MS - 20_000, HassSync.holdFor(rangAt = 1_000, now = 21_000))
+        assertEquals(HassSync.HOLD_MS - 2_000, HassSync.holdFor(rangAt = 1_000, now = 3_000))
         assertEquals(0, HassSync.holdFor(rangAt = 1_000, now = 500_000))
         assertEquals(0, HassSync.holdFor(rangAt = 0, now = 1_800_000_000_000))
         // The clock was set back.

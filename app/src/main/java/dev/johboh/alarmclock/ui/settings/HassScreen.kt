@@ -208,8 +208,8 @@ fun HassScreen(onBack: () -> Unit) {
                 onChange = { value -> viewModel.update { it.copy(skipEntityId = value) } },
                 example = HassConfig.DEFAULT_SKIP_ENTITY,
                 others = listOf(entity, ids.skippedEntityId),
-                text = "When Home Assistant sets it to the time of an alarm, that alarm is skipped. The app checks this 2 minutes before an " +
-                    "alarm, and again just before it rings.",
+                text = "When Home Assistant sets it to the time of an alarm, that alarm is skipped. If you have snoozed the alarm, the snooze " +
+                    "ends. The app checks this 2 minutes before an alarm, and again just before it rings.",
                 without = "Fill this in if you want Home Assistant to be able to skip an alarm.",
             )
             OptionalSensor(

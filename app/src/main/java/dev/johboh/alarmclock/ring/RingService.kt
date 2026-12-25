@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 /** Runs while an alarm rings: the sound, the vibration, and the notification that opens [RingActivity]. */
@@ -70,6 +71,7 @@ class RingService : Service() {
             }
         _ringing.value?.let { log.info("${it.logName}: another alarm takes over") }
         _ringing.value = alarm
+        container.ringingStarted(alarm)
         startedAt = SystemClock.elapsedRealtime()
         player.start(alarm, settings)
         logStart(alarm)
@@ -78,18 +80,25 @@ class RingService : Service() {
             delay(silenceAfter)
             container.notifications.showUnanswered(alarm, settings.silenceAfterMinutes)
             log.warn("${alarm.logName}: nobody answered")
-            end(snooze = false)
+            end(snooze = false, answered = false)
         }
     }
 
-    private fun end(snooze: Boolean) {
+    private fun end(snooze: Boolean, answered: Boolean = true) {
         val alarm = _ringing.value ?: return stopSelf()
         timeout?.cancel()
         player.stop()
         _ringing.value = null
         if (!snooze) {
             log.info("${alarm.logName}: ended after ${rangFor()}")
-            return finish()
+            val told = container.appScope.launch { container.ringingEnded(alarm) }
+            if (answered) return finish()
+            // The phone may be asleep, and then only a running service can still reach Home Assistant.
+            scope.launch {
+                withTimeoutOrNull(TELL_MS) { told.join() }
+                if (_ringing.value == null) finish()
+            }
+            return
         }
         scope.launch {
             try {
@@ -97,6 +106,7 @@ class RingService : Service() {
             } catch (e: Exception) {
                 log.error("${alarm.logName}: could not snooze", e)
             }
+            container.appScope.launch { container.ringingEnded(alarm) }
             // Another alarm can have started in the meantime.
             if (_ringing.value == null) finish()
         }
@@ -123,7 +133,10 @@ class RingService : Service() {
 
     override fun onDestroy() {
         player.stop()
-        _ringing.value?.let { log.warn("${it.logName}: Android ended the ringing after ${rangFor()}") }
+        _ringing.value?.let { alarm ->
+            log.warn("${alarm.logName}: Android ended the ringing after ${rangFor()}")
+            container.appScope.launch { container.ringingEnded(alarm) }
+        }
         _ringing.value = null
         wakeLock?.release()
         scope.cancel()
@@ -135,6 +148,9 @@ class RingService : Service() {
         const val ACTION_SNOOZE = "snooze"
         const val ACTION_DISMISS = "dismiss"
         private const val EXTRA_ALARM = "alarm"
+
+        /** How long to wait for Home Assistant when nobody answered. */
+        private const val TELL_MS = 15_000L
 
         private val _ringing = MutableStateFlow<Alarm?>(null)
 

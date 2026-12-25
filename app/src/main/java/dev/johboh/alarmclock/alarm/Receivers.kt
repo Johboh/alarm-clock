@@ -58,10 +58,12 @@ class SystemReceiver : BroadcastReceiver() {
         }
         work(context) {
             why?.let(log.app::info)
-            reschedule()
+            if (intent.action in RESTARTS) restarted() else reschedule()
         }
     }
 }
+
+private val RESTARTS = listOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
 
 /** Runs [block] outside the main thread, with the phone kept awake until it is done. */
 private fun BroadcastReceiver.work(context: Context, block: suspend AppContainer.() -> Unit) {

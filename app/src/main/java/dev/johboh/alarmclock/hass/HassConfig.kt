@@ -83,8 +83,15 @@ const val NO_ALARM = 1L
 /** The helper that gets the time of this alarm, or null if none does. */
 fun Alarm.publishedTo(config: HassConfig): String? = if (publish) entityId.ifBlank { config.entityId } else null
 
-/** The time to publish for this alarm, in epoch milliseconds: by its time and days, whether it is snoozed or not. */
-private val Alarm.publishedTime: Long? get() = if (enabled) nextAt else null
+/** The time to publish for this alarm, in epoch milliseconds: when it really rings next, so also the end of a snooze. */
+private val Alarm.publishedTime: Long? get() = if (enabled) ringsAt else null
+
+/**
+ * This alarm as Home Assistant is to see it. While it is the [ringing] one, it still has the time at which it began
+ * to ring, although what is stored is its next day already.
+ */
+fun Alarm.whileRinging(ringing: Alarm?): Alarm =
+    if (ringing == null || ringing.id != id) this else copy(enabled = true, nextAt = ringing.ringsAt, snoozedUntil = null)
 
 /**
  * The time each helper should have, in epoch seconds: that of the first of its alarms. Those in [known] that
@@ -111,7 +118,7 @@ enum class PublishState {
     /** The last contact with Home Assistant went wrong, so nobody knows what it has now. */
     FAILED,
 
-    /** The alarm is off, or only snoozed. */
+    /** The alarm is off. */
     OFF,
 }
 

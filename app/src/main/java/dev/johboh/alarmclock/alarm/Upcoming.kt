@@ -12,11 +12,11 @@ fun upcoming(alarms: List<Alarm>, now: Long): Alarm? =
 
 /**
  * The first time after [now] at which something other than ringing is to be done, or null: an alarm is an hour
- * away, or the time of a ringing alarm ([rangAt]) needn't be held for Home Assistant any more.
- * With [askToSkip] also just before an alarm that Home Assistant can skip, which a snooze is not.
+ * away, or the time of an alarm that began to ring at [rangAt] needn't be held for Home Assistant any more.
+ * With [askToSkip] also just before Home Assistant can skip an alarm, or end a snooze.
  */
 fun nextCheck(alarms: List<Alarm>, now: Long, rangAt: Long, askToSkip: Boolean = false): Long? {
     val on = alarms.filter { it.enabled }
-    val ask = if (!askToSkip) emptyList() else on.filter { it.publish }.mapNotNull { it.nextAt }.flatMap { at -> SKIP_CHECKS_MS.map { at - it } }
+    val ask = if (!askToSkip) emptyList() else on.filter { it.publish }.flatMap { listOfNotNull(it.nextAt, it.snoozedUntil) }.flatMap { at -> SKIP_CHECKS_MS.map { at - it } }
     return (on.mapNotNull { it.nextAt?.minus(UPCOMING_MS) } + (rangAt + HassSync.HOLD_MS) + ask).filter { it > now }.minOrNull()
 }

@@ -83,6 +83,7 @@ class Notifications(private val context: Context) {
         text = alarm.label.ifBlank { "Alarm" },
     ) {
         setOngoing(true)
+        setOnlyAlertOnce(true)
         addAction(0, "Dismiss", receiverIntent(AlarmReceiver.ACTION_CANCEL_SNOOZE, alarm))
     }
 
@@ -111,6 +112,13 @@ class Notifications(private val context: Context) {
         CHANNEL_SKIPPED,
         title = "Alarm skipped: ${formatDayAndTime(context, at)}" + if (alarm.label.isBlank()) "" else ", ${alarm.label}",
         text = "Home Assistant asked the app to skip this alarm.",
+    )
+
+    fun showSnoozeEndedByHass(alarm: Alarm) = show(
+        ID_SKIPPED + alarm.id.toInt(),
+        CHANNEL_SKIPPED,
+        title = "Alarm dismissed: ${alarm.name()}",
+        text = "It was snoozed until ${formatTime(context, alarm.snoozedUntil ?: 0)}, but Home Assistant asked the app to skip that.",
     )
 
     /** Whether the user lets [showSkippedByHass] show something. */

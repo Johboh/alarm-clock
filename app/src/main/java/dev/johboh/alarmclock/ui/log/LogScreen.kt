@@ -47,6 +47,7 @@ import dev.johboh.alarmclock.hass.NO_ALARM
 import dev.johboh.alarmclock.hass.PublishState
 import dev.johboh.alarmclock.hass.publishState
 import dev.johboh.alarmclock.hass.publishedTo
+import dev.johboh.alarmclock.hass.whileRinging
 import dev.johboh.alarmclock.log.EventLog
 import dev.johboh.alarmclock.log.LogCategory
 import dev.johboh.alarmclock.log.LogEvent
@@ -85,7 +86,9 @@ class LogViewModel(app: Application, alarmId: Long) : AndroidViewModel(app) {
         )
     }.stateIn(viewModelScope, whileShown, null)
 
-    val hass = combine(container.alarms.observeAll(), container.hassSettings.config, container.hassSettings.status) { alarms, config, status ->
+    private val forHass = combine(container.alarms.observeAll(), container.settings.ringing) { alarms, ringing -> alarms.map { it.whileRinging(ringing) } }
+
+    val hass = combine(forHass, container.hassSettings.config, container.hassSettings.status) { alarms, config, status ->
         val alarm = alarms.find { it.id == alarmId } ?: return@combine null
         val state = publishState(alarm, alarms, config, status) ?: return@combine null
         val entity = alarm.publishedTo(config) ?: return@combine null

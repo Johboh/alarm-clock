@@ -18,6 +18,7 @@ import dev.johboh.alarmclock.hass.HassSkip
 import dev.johboh.alarmclock.hass.HassSkipped
 import dev.johboh.alarmclock.hass.HassSync
 import dev.johboh.alarmclock.hass.HassWorker
+import dev.johboh.alarmclock.hass.whileRinging
 import dev.johboh.alarmclock.log.EventLog
 import dev.johboh.alarmclock.log.LogDatabase
 import dev.johboh.alarmclock.log.error
@@ -77,7 +78,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
     private val hassClient by lazy { HassClient() }
     val hass by lazy {
         HassSync(
-            alarms::all,
+            alarms = { alarms.all().map { it.whileRinging(settings.ringing.value) } },
             hassSettings,
             hassClient,
             log.hass,
@@ -93,6 +94,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
             handled = { settings.skipHandled },
             setHandled = { settings.skipHandled = it },
             skip = ::skipForHass,
+            cancelSnooze = ::cancelSnoozeForHass,
             log.hass,
         )
     }
@@ -122,14 +124,45 @@ class AppContainer(private val context: Context) : AlarmEvents {
         )
     }
 
+    /** Whether an alarm has rung since the app was started. If not, [AppSettings.ringing] is from before that. */
+    @Volatile private var hasRung = false
+
     override fun ring(alarm: Alarm) {
         settings.lastRangAt = System.currentTimeMillis()
+        ringingStarted(alarm)
         try {
             RingService.ring(context, alarm)
         } catch (e: Exception) {
+            settings.setRinging(null)
             log.alarms.error("${alarm.logName}: could not ring", e)
             notifications.showCouldNotRing(alarm, e.describe())
         }
+    }
+
+    /** Also when Android starts the ringing again after it ended the app. */
+    fun ringingStarted(alarm: Alarm) {
+        hasRung = true
+        settings.setRinging(alarm)
+    }
+
+    /** Somebody snoozed or dismissed [alarm], or nobody did in time. Home Assistant gets the time of what rings next. */
+    suspend fun ringingEnded(alarm: Alarm) {
+        // Another one can have taken over.
+        if (settings.ringing.value == alarm) settings.setRinging(null)
+        refresh()
+        if (unlocked) syncHass()
+    }
+
+    /** The phone was restarted, or the app updated. Goes on where that interrupted it. */
+    suspend fun restarted() {
+        // It wasn't the user who ended this ringing.
+        settings.ringing.value?.takeIf { !hasRung }?.let { alarm ->
+            settings.setRinging(null)
+            alarms.ringAgain(alarm)
+        }
+        reschedule()
+        // Android has removed the notifications.
+        alarms.all().filter { it.snoozed }.forEach(notifications::showSnoozed)
     }
 
     override fun missed(alarm: Alarm, at: Long) = notifications.showMissed(alarm, at)
@@ -141,6 +174,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
     /** The app was opened: Android forgets the alarms of an app that was force-stopped, until then. */
     suspend fun opened() {
         log.app.info("The app was opened")
+        // The user has stopped the app while an alarm rang.
+        if (!hasRung) settings.setRinging(null)
         reschedule()
         if (!unlocked) return
         // First, as the list shows what comes of it.
@@ -163,6 +198,12 @@ class AppContainer(private val context: Context) : AlarmEvents {
 
     private suspend fun skipForHass(alarm: Alarm, at: Long) {
         if (alarms.skip(alarm.id, at) != null) notifications.showSkippedByHass(alarm, at)
+    }
+
+    private suspend fun cancelSnoozeForHass(alarm: Alarm) {
+        if (alarms.cancelSnooze(alarm.id) == null) return
+        notifications.clearSnoozed(alarm.id)
+        notifications.showSnoozeEndedByHass(alarm)
     }
 
     fun logExits() {
