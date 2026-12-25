@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
@@ -184,7 +185,8 @@ private fun Next(alarms: List<Alarm>, now: Long) {
             next == null -> "All your alarms are off"
             else -> "Your next alarm rings ${untilText(next - now)}"
         },
-        style = MaterialTheme.typography.titleLarge,
+        // Where it needs two lines, they are about as long.
+        style = MaterialTheme.typography.titleLarge.copy(lineBreak = LineBreak.Heading),
         modifier = Modifier.padding(vertical = 8.dp),
     )
 }
