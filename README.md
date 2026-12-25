@@ -19,6 +19,10 @@ When you open the app, it looks for a newer release here, at most once an hour, 
 it. A setting turns that off. The app checks that the download is complete, newer, and signed with the same key as
 the app you have. Android asks once if Alarm Clock may install apps.
 
+To try new changes before they are released, choose Beta under "Which versions to install" in the settings. You then
+get the betas and the releases, whichever is newest. Android can't go back to an older version: if you choose Stable
+again, you keep the beta until the next release.
+
 ## Alarms
 
 - Ring once, every day, on weekdays, or on any days you choose.
@@ -342,15 +346,23 @@ Debug builds install as `dev.johboh.alarmclock.debug`, so they can sit next to a
 
 ## Releasing
 
-1. Raise `appVersion` in `app/build.gradle.kts`, move what is under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) to
-   the new version, commit and push. The app shows those lines when it offers the update.
-2. Push a tag with the same version: `git tag v0.1.1 && git push origin v0.1.1`. Or make a release with a new
-   tag on GitHub.
+The version comes from git. The commit with the tag `v0.5.0` is version 0.5.0, and seven commits later it is
+`0.5.0-dev.7`. A copy without the tags is version 0.0.0.
 
-GitHub then runs the tests, builds and signs the APK, and adds it to the release of that tag. Every push to
-`main` is tested as well.
+**Beta:** every push to `main` is tested, and then signed and put in the
+[pre-release `beta`](https://github.com/Johboh/alarm-clock/releases/tag/beta). That needs a change to the app, and a
+line about it under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). The app shows those lines when it offers the update.
 
-The signing key is in the secrets of the GitHub environment `release`, which only tags starting with `v` can use:
+**Release:**
+
+1. Move what is under `Unreleased` in the changelog to the new version, commit and push.
+2. Push a tag with that version: `git tag v0.5.1 && git push origin v0.5.1`. Or make a release with a new tag on
+   GitHub.
+
+GitHub then runs the tests, builds and signs the APK, and adds it to the release of that tag.
+
+The signing key is in the secrets of the GitHub environment `release`, which only `main` and tags starting with `v`
+can use, and only the step that signs gets it:
 `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. To sign a build on your own computer, put
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in a file `keystore.properties` in this folder; git ignores it.
 

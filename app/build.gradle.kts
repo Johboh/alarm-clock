@@ -9,8 +9,25 @@ plugins {
     id("androidx.room")
 }
 
-// The one place for the version. A release has a tag with the same number: v0.1.0.
-val appVersion = "0.4.0"
+// The version comes from git: the last tag, such as v0.5.0, and the number of commits after it. The tagged commit is
+// version 0.5.0; seven commits later is 0.5.0-dev.7. The version code follows the same order (0.5.0 is 500000,
+// 0.5.0-dev.7 is 500007), so a later build is always newer, as updates need, and the next release is newer than every
+// build before it. Without a tag, as in a copy without git's history, it is 0.0.0.
+fun git(vararg args: String): String? = runCatching {
+    providers.exec {
+        workingDir = rootDir
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().ifEmpty { null }
+}.getOrNull()
+
+val lastTag: String? = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*")
+val releaseVersion: String = lastTag?.removePrefix("v") ?: "0.0.0"
+val commitsSince: Int = git("rev-list", "--count", if (lastTag != null) "$lastTag..HEAD" else "HEAD")?.toIntOrNull() ?: 0
+val appVersionCode: Int = releaseVersion.split('.').map(String::toInt).let { (major, minor, patch) ->
+    require(minor < 100 && patch < 100) { "Version $releaseVersion does not fit in a version code" }
+    major * 10_000_000 + minor * 100_000 + patch * 1_000 + commitsSince.coerceAtMost(999)
+}
 
 android {
     namespace = "dev.johboh.alarmclock"
@@ -24,9 +41,8 @@ android {
         // Android 11, the oldest version the app is tested on.
         minSdk = 30
         targetSdk = 37
-        // 0.1.0 is 100, 1.2.3 is 10203: a later version is always a higher number.
-        versionCode = appVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
-        versionName = appVersion
+        versionCode = maxOf(appVersionCode, 1)
+        versionName = if (commitsSince == 0) releaseVersion else "$releaseVersion-dev.$commitsSince"
     }
 
     // Release signing comes from keystore.properties in the repository root, which is not

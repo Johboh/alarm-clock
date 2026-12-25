@@ -1,6 +1,6 @@
 # A tag such as v0.1.0 tests, builds and signs the app, and puts it in the GitHub release of that tag, from
 # which the app updates itself.
-# The signing key is in the secrets of the "release" environment, which only such tags can use.
+# The signing key is in the secrets of the "release" environment, which only such tags and main can use.
 name: Release
 
 on:
@@ -17,11 +17,11 @@ jobs:
     timeout-minutes: 30
     environment: release
     env:
-      # The certificate every version is signed with. Another one could not update the installed app.
       CERTIFICATE: 8f4632c6b097a13e35cf605616b51b2a83dc460740dfe29235a866b816ef5b75
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # the version comes from the tag
           persist-credentials: false
       - uses: actions/setup-java@v6
         with:
@@ -38,12 +38,11 @@ jobs:
         run: |
           VERSION="$(jq -r '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)"
           if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but app/build.gradle.kts says $VERSION"
+            echo "::error::The tag is $GITHUB_REF_NAME, but the build says $VERSION"
             exit 1
           fi
           echo "APK=alarm-clock-$VERSION.apk" >> "$GITHUB_ENV"
 
-      # Only Android's own signing tool gets the key: nothing the build downloads can see it.
       - name: Sign
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -51,15 +50,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)"
-          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
-          (umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks")
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false \
-            --out "$APK" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
-          grep -q "certificate SHA-256 digest: $CERTIFICATE" "$RUNNER_TEMP/certs.txt"
+          tools/sign-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           sha256sum "$APK" > SHA256SUMS
           tools/release-files.py latest "$APK" "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$APK" > latest.json
 

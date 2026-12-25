@@ -1,3 +1,5 @@
+# Tests every push and pull request. What is pushed to main also becomes a beta: signed, and put in the pre-release
+# "beta", from which the app updates itself for those who chose Beta in its settings.
 name: CI
 
 on:
@@ -15,6 +17,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version comes from the tags
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -27,3 +32,84 @@ jobs:
         with:
           name: test-reports
           path: app/build/reports/tests
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release
+          if-no-files-found: error
+          retention-days: 5
+
+  # A job of its own, on a clean machine: nothing that the build downloads comes near the key.
+  beta:
+    name: Beta
+    needs: test
+    if: github.event_name == 'push' && github.repository == 'Johboh/alarm-clock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    concurrency: beta
+    env:
+      CERTIFICATE: 8f4632c6b097a13e35cf605616b51b2a83dc460740dfe29235a866b816ef5b75
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The tag "beta" is on the commit of the last one.
+      - name: Is there something new to try?
+        id: new
+        run: |
+          if ! tools/release-files.py unreleased > "$RUNNER_TEMP/unreleased.md"; then
+            echo "Nothing is unreleased: no beta"
+          elif ! git rev-parse -q --verify refs/tags/beta; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          elif git merge-base --is-ancestor HEAD beta; then
+            echo "There is a beta of this commit or a later one already"
+          elif git diff --quiet beta HEAD -- app gradle '*.gradle.kts' gradle.properties; then
+            echo "The app is the same as in the last beta"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.new.outputs.yes
+        uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release
+
+      - name: Sign
+        if: steps.new.outputs.yes
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          VERSION="$(jq -r '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)"
+          APK="alarm-clock-$VERSION.apk"
+          tools/sign-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+          tools/release-files.py latest "$APK" "https://github.com/$GITHUB_REPOSITORY/releases/download/beta/$APK" > latest.json
+          printf 'VERSION=%s\nAPK=%s\n' "$VERSION" "$APK" >> "$GITHUB_ENV"
+
+      # latest.json comes after the APK it is about, and the tag last: if anything fails, the next push tries again.
+      - name: Publish
+        if: steps.new.outputs.yes
+        run: |
+          {
+            echo "The newest build, with changes that are not released yet. To get betas, choose them in the app's settings."
+            echo
+            cat "$RUNNER_TEMP/unreleased.md"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release view beta > /dev/null 2>&1 || gh release create beta --prerelease --target "$GITHUB_SHA" --title "Beta" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release upload beta "$APK" --clobber
+          gh release upload beta latest.json --clobber
+          gh release edit beta --prerelease --title "Beta $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/beta" -f sha="$GITHUB_SHA" -F force=true --silent
+          # The last three stay, for a download that is going on.
+          gh release view beta --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | sort_by(.createdAt) | .[:-3][].name' |
+            while read -r old; do gh release delete-asset beta "$old" --yes; done
