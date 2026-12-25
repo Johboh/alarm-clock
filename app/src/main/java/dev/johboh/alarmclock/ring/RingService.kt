@@ -52,7 +52,7 @@ class RingService : Service() {
 
     /** If another alarm is ringing, this one takes over: there is one noise, and one thing to dismiss. */
     private fun ring(alarm: Alarm) {
-        val notification = container.notifications.ringing(alarm)
+        val notification = container.notifications.ringing(alarm, container.settings.value.onLockScreen)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(Notifications.ID_RINGING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         } else {
@@ -71,7 +71,7 @@ class RingService : Service() {
         _ringing.value?.let { log.info("${it.logName}: another alarm takes over") }
         _ringing.value = alarm
         startedAt = SystemClock.elapsedRealtime()
-        player.start(alarm, settings.fadeIn)
+        player.start(alarm, settings)
         logStart(alarm)
         timeout?.cancel()
         timeout = scope.launch {
@@ -103,12 +103,13 @@ class RingService : Service() {
     }
 
     private fun logStart(alarm: Alarm) {
+        val vibrates = alarm.vibrate ?: container.settings.value.vibrate
         val audio = getSystemService(AudioManager::class.java)
         val sound = when {
             alarm.sound.kind == SoundKind.SILENT -> "without a sound"
             else -> "at volume ${audio.getStreamVolume(AudioManager.STREAM_ALARM)} of ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}"
         }
-        log.info("${alarm.logName}: the ringing has started, $sound")
+        log.info("${alarm.logName}: the ringing has started, $sound${if (vibrates) ", and vibrates" else ""}")
         val problems = SystemStatus.ringingProblems(this)
         if (problems.isNotEmpty()) log.warn("${alarm.logName}: may not be heard or seen: ${problems.joinToString()}")
     }

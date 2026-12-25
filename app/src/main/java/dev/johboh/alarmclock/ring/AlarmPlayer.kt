@@ -2,6 +2,7 @@ package dev.johboh.alarmclock.ring
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -16,6 +17,7 @@ import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.alarm.SoundKind
 import dev.johboh.alarmclock.log.Logger
 import dev.johboh.alarmclock.log.error
+import dev.johboh.alarmclock.system.RingSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,6 +25,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+
+/** What is connected to listen with instead of the phone's speaker, best first. */
+private val HEADPHONES = mapOf(
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "wired headphones",
+    AudioDeviceInfo.TYPE_WIRED_HEADSET to "a wired headset",
+    AudioDeviceInfo.TYPE_USB_HEADSET to "a USB headset",
+    AudioDeviceInfo.TYPE_HEARING_AID to "a hearing aid",
+    AudioDeviceInfo.TYPE_BLE_HEADSET to "a Bluetooth headset",
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP to "Bluetooth headphones or a Bluetooth speaker",
+    AudioDeviceInfo.TYPE_BLE_SPEAKER to "a Bluetooth speaker",
+)
+
+/**
+ * The type of the one output to play in, or null to leave it to Android, which plays alarms in the headphones and in
+ * the speaker. [planned] is what Android would use now, if it tells: where that has no speaker, the speaker is
+ * chosen, as it is what wakes somebody who doesn't wear the headphones.
+ */
+fun chooseOutput(alsoSpeaker: Boolean, connected: List<Int>, planned: List<Int>?): Int? {
+    val headphones = HEADPHONES.keys.firstOrNull { it in connected } ?: return null
+    val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    return when {
+        !alsoSpeaker -> headphones
+        planned.isNullOrEmpty() || speaker in planned || speaker !in connected -> null
+        else -> speaker
+    }
+}
 
 /**
  * Plays an alarm over and over, at the alarm volume, and vibrates. If its sound can't be played it takes
@@ -46,12 +74,16 @@ class AlarmPlayer(private val context: Context, private val sounds: SoundStore, 
     private var player: MediaPlayer? = null
     private var job: Job? = null
 
-    fun start(alarm: Alarm, fadeIn: Boolean) {
+    /** Where to play, if that isn't to be left to Android. */
+    private var output: AudioDeviceInfo? = null
+
+    fun start(alarm: Alarm, settings: RingSettings) {
         stop()
-        if (alarm.vibrate) vibrate()
+        if (alarm.vibrate ?: settings.vibrate) vibrate()
         if (alarm.sound.kind == SoundKind.SILENT) return
         audio.requestAudioFocus(focus)
-        play(candidates(alarm), fadeIn)
+        output = findOutput(settings.alsoSpeaker)
+        play(candidates(alarm), settings.fadeIn)
     }
 
     fun stop() {
@@ -98,6 +130,7 @@ class AlarmPlayer(private val context: Context, private val sounds: SoundStore, 
                     next.source()
                     next.prepare()
                 }
+                output?.let { if (!next.setPreferredDevice(it)) log.warn("Android doesn't let the app choose where the alarm is heard") }
                 val full = if (inCall()) IN_CALL_VOLUME else 1f
                 val first = if (fadeIn) full * FADE_FROM else full
                 next.setVolume(first, first)
@@ -120,6 +153,16 @@ class AlarmPlayer(private val context: Context, private val sounds: SoundStore, 
                 play(rest, fadeIn)
             }
         }
+    }
+
+    /** Without headphones, or during a call, Android knows best. */
+    private fun findOutput(alsoSpeaker: Boolean): AudioDeviceInfo? {
+        val connected = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        val headphones = HEADPHONES.entries.firstOrNull { (type, _) -> connected.any { it.type == type } }?.value ?: return null
+        val planned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) audio.getAudioDevicesForAttributes(attributes).map { it.type } else null
+        if (inCall()) return null
+        log.info("Connected: $headphones. The alarm plays " + if (alsoSpeaker) "there and on the phone's speaker" else "only there")
+        return chooseOutput(alsoSpeaker, connected.map { it.type }, planned)?.let { type -> connected.first { it.type == type } }
     }
 
     /** During a call the alarm is a hint, not a blast in the ear. */

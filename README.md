@@ -24,15 +24,20 @@ the app you have. Android asks once if Alarm Clock may install apps.
 - Ring once, every day, on weekdays, or on any days you choose.
 - Give an alarm a name. The list keeps its order, also when you change or turn off an alarm. To move one, hold it
   and drag it.
-- **Skip next** leaves out one time of a repeating alarm. The list then says which day is skipped and when it rings
+- **Skip next time** leaves out one time of a repeating alarm. The list then says which day is skipped and when it rings
   after that, and **Don't skip** brings it back.
 - In the last hour before the next alarm, a silent notification shows its time, with a button to skip it. An alarm
   that rings once is turned off by that.
 - The sound is one of the phone's, a file of your own, or none. The app keeps its own copy, so the alarm still has
   its sound if the file is removed.
-- Snooze and Dismiss are on the lock screen, and in the notification while you use the phone.
-- For all alarms together: how long a snooze is, when an unanswered alarm stops, and whether it starts quietly, which
-  it does unless you change that.
+- A ringing alarm fills the whole screen, also when the phone is locked. While you use the phone it is a notification
+  with Snooze and Dismiss. If you turn off **Show the alarm on the lock screen**, a locked phone only shows that
+  notification too.
+- When headphones are connected, you hear the alarm both in them and from the phone's speaker, so that it also wakes
+  you if you aren't wearing them. In the settings you can choose to only hear it in the headphones.
+- One setting decides whether alarms vibrate, and every alarm can have its own choice instead.
+- You also choose how long a snooze is, when an alarm that nobody answers stops, and whether alarms start quietly and
+  get louder, which they do unless you change it.
 - Dark or light, as the phone is or as you choose.
 
 ## Home Assistant
@@ -61,8 +66,8 @@ Create token**. Copy it: it is shown only once.
 
 ### 3. Fill it in
 
-In the app, the gear opens the settings, and **Address, token and sensor** has the page for Home Assistant.
-**Save and send** tries it at once and says what is wrong, if anything.
+In the app, the gear opens the settings, and **Connection and sensors** has the page for Home Assistant.
+**Save and test** tries the connection at once and tells you if something is wrong.
 
 An address without `http://` or `https://` gets `http://` and port 8123: `homeassistant.local` becomes
 `http://homeassistant.local:8123`. An `https://` address needs a certificate that the phone trusts, which includes
@@ -70,7 +75,7 @@ one that you have installed on the phone yourself.
 
 ### 4. Turn it on for an alarm
 
-Open an alarm and turn on **Send as next alarm**. In the list it then has a house:
+Open an alarm and turn on **Tell Home Assistant about this alarm**. In the list it then has a house:
 
 | House | |
 | --- | --- |
@@ -178,8 +183,10 @@ How it works:
 - Every time counts once. If you tap **Don't skip** in the app, the alarm rings, although the helper still has its
   time.
 - It can be a later time than that of the next alarm, such as the day after tomorrow. The alarms before it still ring.
-- Only alarms with **Send as next alarm** can be skipped. A repeating alarm skips that one time, and an alarm that
-  rings once is turned off. A notification says so. A snooze goes on.
+- Only alarms with **Tell Home Assistant about this alarm** can be skipped. A repeating alarm skips that one time, and
+  an alarm that rings once is turned off. A snooze goes on.
+- A notification says what was skipped. If you don't want it, tap **Notify me when Home Assistant skips an
+  alarm** in the settings, and turn it off on the page of Android that opens.
 - Without the helper, or with the field left empty, everything else works as before.
 
 ### Know what was skipped
@@ -220,8 +227,8 @@ automation:
           entity_id: light.bedroom
 ```
 
-- It is only set when an alarm is really skipped, and only for alarms with **Send as next alarm**. Turning an alarm
-  off, changing or deleting it is not a skip.
+- It is only set when an alarm is really skipped, and only for alarms with **Tell Home Assistant about this
+  alarm**. Turning an alarm off, changing or deleting it is not a skip.
 - If you tap **Don't skip** for the alarm that it has, or turn on again an alarm that rings once, it goes back to
   `1970-01-01 00:00:01` (UTC), as for no alarm.
 - The app sets it once and leaves it alone after that, so an automation can clear it. Without contact with Home
@@ -276,7 +283,7 @@ The main screen shows a warning, with a button to fix it, for anything that can 
 | What | Why |
 | --- | --- |
 | Notifications | Snooze and Dismiss are in one. |
-| Full screen notifications (Android 14+) | To show the alarm over the lock screen. |
+| Full screen notifications (Android 14+) | To show the alarm on the lock screen. Not needed if you turned that off in the settings. |
 | Alarms & reminders (Android 12) | To ring at the exact time. Later versions always allow it for this app. |
 | No battery optimization | Some phones stop apps to save battery, and their alarms with them. It also delays what is sent to Home Assistant. |
 | "Pause app activity if unused" off (Android 12+) | Android otherwise stops apps that haven't been opened for a few months. |

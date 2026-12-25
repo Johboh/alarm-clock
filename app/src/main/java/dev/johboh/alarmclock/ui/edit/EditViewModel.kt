@@ -23,6 +23,7 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
 
     val isNew = id == 0L
     val hass = container.hassSettings.config
+    val ring = container.settings.ring
 
     var loaded by mutableStateOf(isNew)
         private set
@@ -38,7 +39,7 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
         val entity = HassConfig.entity(alarm.entityId).takeIf { alarm.publish && it.isNotEmpty() } ?: return null
         return when {
             !HassConfig.isEntity(entity) -> "$entity can't be a sensor: it has to start with input_datetime."
-            entity in listOf(hass.value.skipEntityId, hass.value.skippedEntityId) -> "$entity is a sensor for skipping"
+            entity in listOf(hass.value.skipEntityId, hass.value.skippedEntityId) -> "$entity is already used for skipping alarms. Choose another one."
             else -> null
         }
     }
@@ -87,7 +88,7 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
                 alarm.copy(enabled = true, label = alarm.label.trim(), entityId = HassConfig.entity(alarm.entityId)),
             ).nextAt
             container.notifications.clearSnoozed(id)
-            if (next != null) Toast.makeText(app, "Rings ${untilText(next - System.currentTimeMillis())}", Toast.LENGTH_SHORT).show()
+            if (next != null) Toast.makeText(app, "This alarm rings ${untilText(next - System.currentTimeMillis())}", Toast.LENGTH_SHORT).show()
             onDone()
         }
     }

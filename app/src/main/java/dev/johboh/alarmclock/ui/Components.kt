@@ -1,6 +1,8 @@
 package dev.johboh.alarmclock.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -9,18 +11,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,11 +90,11 @@ fun HassHouse(state: PublishState, modifier: Modifier = Modifier) = Icon(
 )
 
 fun hassText(state: PublishState): String = when (state) {
-    PublishState.SENT -> "Home Assistant has this alarm"
-    PublishState.NOT_YET -> "Home Assistant doesn't have this alarm yet"
-    PublishState.LATER -> "Another alarm comes first"
-    PublishState.FAILED -> "Problem with Home Assistant"
-    PublishState.OFF -> "Not sent to Home Assistant now"
+    PublishState.SENT -> "Home Assistant knows about this alarm"
+    PublishState.NOT_YET -> "Home Assistant doesn't know about this alarm yet"
+    PublishState.LATER -> "Another alarm rings before this one"
+    PublishState.FAILED -> "There is a problem with Home Assistant"
+    PublishState.OFF -> "This alarm is off, so it isn't sent to Home Assistant"
 }
 
 @Composable
@@ -114,5 +124,37 @@ fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modi
             text?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** A whole row that opens something, with what is chosen now. */
+@Composable
+fun SettingRow(title: String, value: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(icon, contentDescription = null)
+    }
+}
+
+/** A row with a list to choose from. */
+@Composable
+fun <T> ChoiceRow(title: String, value: T, choices: List<T>, text: (T) -> String, onChange: (T) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SettingRow(title, text(value), Icons.Default.ArrowDropDown) { menu = true }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (choice in choices) {
+                DropdownMenuItem(text = { Text(text(choice)) }, onClick = {
+                    menu = false
+                    onChange(choice)
+                })
+            }
+        }
     }
 }

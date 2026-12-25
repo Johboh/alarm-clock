@@ -14,6 +14,12 @@ data class RingSettings(
     val silenceAfterMinutes: Int = 10,
     /** Starts low and reaches full volume in half a minute. Off: full volume at once. */
     val fadeIn: Boolean = true,
+    /** With headphones connected, alarms are heard from the phone too. Off: only in the headphones. */
+    val alsoSpeaker: Boolean = true,
+    /** For the alarms that don't have their own choice, see Alarm.vibrate. */
+    val vibrate: Boolean = true,
+    /** A ringing alarm fills the screen of a locked phone. Off: there is only the notification. */
+    val onLockScreen: Boolean = true,
 )
 
 /** When the app is dark. The screen of a ringing alarm always is. */
@@ -29,6 +35,9 @@ class AppSettings(context: Context) {
                 snoozeMinutes = prefs.getInt(KEY_SNOOZE, it.snoozeMinutes),
                 silenceAfterMinutes = prefs.getInt(KEY_SILENCE, it.silenceAfterMinutes),
                 fadeIn = prefs.getBoolean(KEY_FADE_IN, it.fadeIn),
+                alsoSpeaker = prefs.getBoolean(KEY_ALSO_SPEAKER, it.alsoSpeaker),
+                vibrate = prefs.getBoolean(KEY_VIBRATE, it.vibrate),
+                onLockScreen = prefs.getBoolean(KEY_ON_LOCK_SCREEN, it.onLockScreen),
             )
         },
     )
@@ -40,6 +49,9 @@ class AppSettings(context: Context) {
             putInt(KEY_SNOOZE, settings.snoozeMinutes)
             putInt(KEY_SILENCE, settings.silenceAfterMinutes)
             putBoolean(KEY_FADE_IN, settings.fadeIn)
+            putBoolean(KEY_ALSO_SPEAKER, settings.alsoSpeaker)
+            putBoolean(KEY_VIBRATE, settings.vibrate)
+            putBoolean(KEY_ON_LOCK_SCREEN, settings.onLockScreen)
         }
         _ring.value = settings
     }
@@ -91,6 +103,9 @@ class AppSettings(context: Context) {
         const val KEY_SNOOZE = "snooze_minutes"
         const val KEY_SILENCE = "silence_after_minutes"
         const val KEY_FADE_IN = "fade_in"
+        const val KEY_ALSO_SPEAKER = "also_speaker"
+        const val KEY_VIBRATE = "vibrate"
+        const val KEY_ON_LOCK_SCREEN = "on_lock_screen"
         const val KEY_UPDATE_CHECK = "update_check"
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"

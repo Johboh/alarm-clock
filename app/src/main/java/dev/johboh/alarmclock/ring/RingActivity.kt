@@ -43,14 +43,16 @@ import dev.johboh.alarmclock.ui.formatTime
 import dev.johboh.alarmclock.ui.theme.AlarmClockTheme
 import kotlinx.coroutines.delay
 
-/** The whole screen while an alarm rings, over the lock screen too. Closes when it stops. */
+/** The whole screen while an alarm rings, over the lock screen too unless the user turned that off. Closes when it stops. */
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The page is always dark, so the icons in the bars are light.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val snoozeMinutes = container.settings.value.snoozeMinutes
+        val settings = container.settings.value
+        setShowWhenLocked(settings.onLockScreen)
+        setTurnScreenOn(settings.onLockScreen)
         setContent {
             AlarmClockTheme(dark = true) {
                 val ringing by RingService.ringing.collectAsStateWithLifecycle()
@@ -61,7 +63,7 @@ class RingActivity : ComponentActivity() {
                 }
                 RingScreen(
                     alarm = shown,
-                    snoozeMinutes = snoozeMinutes,
+                    snoozeMinutes = settings.snoozeMinutes,
                     onSnooze = { startService(RingService.intent(this, RingService.ACTION_SNOOZE)) },
                     onDismiss = { startService(RingService.intent(this, RingService.ACTION_DISMISS)) },
                 )
@@ -113,7 +115,7 @@ private fun RingScreen(alarm: Alarm?, snoozeMinutes: Int, onSnooze: () -> Unit, 
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 FilledTonalButton(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(88.dp)) {
-                    Text("Snooze $snoozeMinutes min", style = MaterialTheme.typography.titleLarge)
+                    Text(if (snoozeMinutes == 1) "Snooze for 1 minute" else "Snooze for $snoozeMinutes minutes", style = MaterialTheme.typography.titleLarge)
                 }
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(88.dp)) {
                     Text("Dismiss", style = MaterialTheme.typography.titleLarge)

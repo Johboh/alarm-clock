@@ -17,7 +17,8 @@ data class Alarm(
     val label: String = "",
     val enabled: Boolean = true,
     @Embedded(prefix = "sound_") val sound: AlarmSound = AlarmSound(),
-    val vibrate: Boolean = true,
+    /** Null: as in the settings, see RingSettings. */
+    val vibrate: Boolean? = null,
     /** Its time goes to Home Assistant. */
     val publish: Boolean = false,
     /** The date and time helper for it there, or blank for the one in the settings. */

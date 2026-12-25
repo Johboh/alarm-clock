@@ -51,6 +51,18 @@ private val MIGRATION_1_2 = listOf(
     "ALTER TABLE `new_alarms` RENAME TO `alarms`",
 )
 
+private val MIGRATION_2_3 = listOf(
+    "CREATE TABLE `new_alarms` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, " +
+        "`days` INTEGER NOT NULL, `label` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `vibrate` INTEGER, `publish` INTEGER NOT NULL, " +
+        "`entityId` TEXT NOT NULL, `position` INTEGER NOT NULL, `nextAt` INTEGER, `snoozedUntil` INTEGER, `skippedDays` TEXT NOT NULL, " +
+        "`sound_kind` TEXT NOT NULL, `sound_file` TEXT NOT NULL, `sound_title` TEXT NOT NULL, `sound_source` TEXT NOT NULL)",
+    "INSERT INTO `new_alarms` ($KEPT, `skippedDays`) SELECT $KEPT, `skippedDays` FROM `alarms`",
+    // On was what every alarm started with, and is now the setting for all of them. Off was chosen for that alarm.
+    "UPDATE `new_alarms` SET `vibrate` = NULL WHERE `vibrate` = 1",
+    "DROP TABLE `alarms`",
+    "ALTER TABLE `new_alarms` RENAME TO `alarms`",
+)
+
 class Converters {
     @TypeConverter
     fun toDays(text: String): List<Long> = text.split(',').filter { it.isNotEmpty() }.map { it.toLong() }
@@ -59,7 +71,7 @@ class Converters {
     fun fromDays(days: List<Long>): String = days.joinToString(",")
 }
 
-@Database(entities = [Alarm::class], version = 2)
+@Database(entities = [Alarm::class], version = 3)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun alarmDao(): AlarmDao
@@ -70,8 +82,13 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = MIGRATION_1_2.forEach(db::execSQL)
         }
 
+        /** Version 2 (0.2.0) had vibration on or off for every alarm, without a setting for all. */
+        private val FROM_2 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) = MIGRATION_2_3.forEach(db::execSQL)
+        }
+
         /** [context] is the device-protected one: alarms ring after a restart, before the phone is unlocked. */
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "alarms.db").addMigrations(FROM_1).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "alarms.db").addMigrations(FROM_1, FROM_2).build()
     }
 }

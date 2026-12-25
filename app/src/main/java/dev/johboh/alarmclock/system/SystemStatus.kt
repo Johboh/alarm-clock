@@ -13,12 +13,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.PackageManagerCompat
 import androidx.core.content.UnusedAppRestrictionsConstants
 import dev.johboh.alarmclock.alarm.AndroidAlarmScheduler
+import dev.johboh.alarmclock.container
 
 /** Everything outside the app that decides whether an alarm rings and can be seen. */
 data class SystemStatus(
     val exactAlarms: Boolean,
     val notifications: Boolean,
-    /** The ringing screen may open over the lock screen. */
+    /** The ringing screen may open over the lock screen, or needn't. */
     val fullScreen: Boolean,
     val alarmVolumeOn: Boolean,
     /** "Do not disturb" is set to total silence, which silences alarms too. */
@@ -62,7 +63,8 @@ data class SystemStatus(
             "it may not use the whole screen".takeIf { !fullScreen(context) },
         )
 
-        private fun fullScreen(context: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+        private fun fullScreen(context: Context) = !context.container.settings.value.onLockScreen ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
         private fun totalSilence(context: Context) =

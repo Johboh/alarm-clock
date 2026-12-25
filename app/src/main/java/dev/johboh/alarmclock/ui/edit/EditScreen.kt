@@ -71,6 +71,7 @@ import dev.johboh.alarmclock.alarm.AlarmSound
 import dev.johboh.alarmclock.alarm.Days
 import dev.johboh.alarmclock.alarm.SoundKind
 import dev.johboh.alarmclock.hass.HassConfig
+import dev.johboh.alarmclock.ui.ChoiceRow
 import dev.johboh.alarmclock.ui.SectionTitle
 import dev.johboh.alarmclock.ui.SwitchRow
 import dev.johboh.alarmclock.ui.weekOf
@@ -84,6 +85,7 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val viewModel = viewModel { EditViewModel(context.applicationContext as Application, id) }
     val hass by viewModel.hass.collectAsStateWithLifecycle()
+    val ring by viewModel.ring.collectAsStateWithLifecycle()
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -132,13 +134,13 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
                 } else {
                     TimePicker(time)
                 }
-                TextButton(onClick = { typed = !typed }) { Text(if (typed) "Use the dial" else "Type the time") }
+                TextButton(onClick = { typed = !typed }) { Text(if (typed) "Use the clock face instead" else "Type the time instead") }
             }
 
             SectionTitle("Repeat")
             Repeat(alarm.days) { days -> viewModel.update { it.copy(days = days) } }
 
-            SectionTitle("Alarm")
+            SectionTitle("Name, sound and vibration")
             OutlinedTextField(
                 value = alarm.label,
                 onValueChange = { label -> viewModel.update { it.copy(label = label) } },
@@ -147,27 +149,31 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             SoundRow(viewModel, alarm.sound)
-            SwitchRow("Vibrate", alarm.vibrate, { on -> viewModel.update { it.copy(vibrate = on) } })
+            val vibrates = ring.vibrate
+            ChoiceRow("Vibration", alarm.vibrate, listOf(null, true, false), { vibrationText(it, vibrates) }) { choice ->
+                viewModel.update { it.copy(vibrate = choice) }
+            }
 
             SectionTitle("Home Assistant")
             SwitchRow(
-                "Send as next alarm",
+                "Tell Home Assistant about this alarm",
                 alarm.publish,
                 { on -> viewModel.update { it.copy(publish = on) } },
-                text = "Sets a date and time sensor to when this alarm rings. If several alarms share one, it has the first.",
+                text = "Home Assistant will know when the alarm rings, and can for example turn on the lights. If you do this for several alarms, " +
+                    "it knows about the one that rings first.",
             )
             if (alarm.publish) {
                 OutlinedTextField(
                     value = alarm.entityId,
                     onValueChange = { entity -> viewModel.update { it.copy(entityId = entity) } },
-                    label = { Text("Sensor for this alarm (optional)") },
+                    label = { Text("Another sensor (optional)") },
                     placeholder = { Text(hass.entityId) },
                     supportingText = {
                         Text(
                             viewModel.entityError ?: if (alarm.entityId.isBlank()) {
-                                "Empty: the one in the settings, ${hass.entityId}"
+                                "Leave this empty to use the sensor from the settings, ${hass.entityId}"
                             } else {
-                                "Only for this alarm: ${HassConfig.entity(alarm.entityId)}"
+                                "This alarm is sent to ${HassConfig.entity(alarm.entityId)}"
                             },
                         )
                     },
@@ -180,7 +186,7 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
             if (alarm.publish && !hass.complete) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Home Assistant is not set up yet.",
+                        "You haven't set up Home Assistant yet, so it won't know about this alarm.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
@@ -194,7 +200,8 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
-            title = { Text("Discard the changes?") },
+            title = { Text("Discard your changes?") },
+            text = { Text("What you have changed for this alarm will not be saved.") },
             confirmButton = { TextButton(onClick = onDone) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
         )
@@ -202,7 +209,8 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete the alarm?") },
+            title = { Text("Delete this alarm?") },
+            text = { Text("It will be removed from the list and won't ring again.") },
             confirmButton = { TextButton(onClick = { viewModel.delete(onDone) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -285,11 +293,11 @@ private fun SoundRow(viewModel: EditViewModel, sound: AlarmSound) {
             if (viewModel.copyingSound) CircularProgressIndicator(Modifier.size(24.dp)) else Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("The phone's sounds") }, onClick = {
+            DropdownMenuItem(text = { Text("Choose one of the phone's sounds") }, onClick = {
                 menu = false
                 list.launch(soundListIntent(sound))
             })
-            DropdownMenuItem(text = { Text("A file on the phone") }, onClick = {
+            DropdownMenuItem(text = { Text("Choose a file on the phone") }, onClick = {
                 menu = false
                 file.launch(arrayOf("audio/*", "application/ogg"))
             })
@@ -301,8 +309,15 @@ private fun SoundRow(viewModel: EditViewModel, sound: AlarmSound) {
     }
 }
 
+/** [choice] is null for as in the settings, where it is [inSettings]. */
+private fun vibrationText(choice: Boolean?, inSettings: Boolean): String = when (choice) {
+    null -> "Same as in the settings (${if (inSettings) "on" else "off"})"
+    true -> "Always vibrate"
+    false -> "Never vibrate"
+}
+
 private fun soundName(sound: AlarmSound): String = when (sound.kind) {
-    SoundKind.DEFAULT -> "The phone's alarm sound"
+    SoundKind.DEFAULT -> "The phone's default alarm sound"
     SoundKind.SILENT -> "No sound"
     SoundKind.FILE -> sound.title
 }
@@ -327,4 +342,4 @@ private fun soundListIntent(sound: AlarmSound): Intent {
 private fun fileName(context: Context, uri: Uri): String =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0)?.substringBeforeLast('.') else null
-    } ?: "Own sound"
+    } ?: "Your own sound"
