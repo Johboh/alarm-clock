@@ -8,7 +8,7 @@ turn it on, and a date and time sensor in Home Assistant always has the time of 
 
 | Alarms | An alarm | Ringing |
 | --- | --- | --- |
-| <img src="docs/alarms.png" width="250" alt="The list of alarms, two of them marked as next alarm in Home Assistant"> | <img src="docs/edit.png" width="250" alt="The page of one alarm, with name, sound and Home Assistant"> | <img src="docs/ringing.png" width="250" alt="The screen while an alarm rings, with Snooze and Dismiss"> |
+| <img src="docs/alarms.png" width="250" alt="The list of alarms, with a house at those that are for Home Assistant"> | <img src="docs/edit.png" width="250" alt="The page of one alarm, with name, sound and Home Assistant"> | <img src="docs/ringing.png" width="250" alt="The screen while an alarm rings, with Snooze and Dismiss"> |
 
 ## Install
 
@@ -33,6 +33,7 @@ the app you have. Android asks once if Alarm Clock may install apps.
 - Snooze and Dismiss are on the lock screen, and in the notification while you use the phone.
 - For all alarms together: how long a snooze is, when an unanswered alarm stops, and whether it starts quietly, which
   it does unless you change that.
+- Dark or light, as the phone is or as you choose.
 
 ## Home Assistant
 
@@ -68,8 +69,8 @@ one that you have installed on the phone yourself.
 
 ### 4. Turn it on for an alarm
 
-Open an alarm and turn on **Send as next alarm**. The list then shows which alarms are for Home Assistant, to which
-sensor, and which of them it has now.
+Open an alarm and turn on **Send as next alarm**. In the list it then has a house, which is coloured if this is the
+alarm that Home Assistant has now, and red if something went wrong. Tap the house to see the sensor.
 
 An alarm can have a sensor of its own, for example `input_datetime.gym`. The others share the one in the settings,
 which has the first of their times.
@@ -111,6 +112,55 @@ automation:
           entity_id: input_datetime.next_alarm
           offset: "-00:20:00"
 ```
+
+### Skip an alarm from Home Assistant
+
+Home Assistant can skip the next alarm, for example because it sees that you are already up. It does that with a
+button, which an automation or you can press.
+
+1. In Home Assistant, go to **Settings > Devices & services > Helpers > Create helper > Button**, and name it
+   `Skip next alarm`. It becomes `input_button.skip_next_alarm`.
+2. In the app, fill that in under **Skip button**, on the page for Home Assistant.
+
+Or in `configuration.yaml`:
+
+```yaml
+input_button:
+  skip_next_alarm:
+    name: Skip next alarm
+    icon: mdi:alarm-off
+```
+
+An automation that presses it when there is movement in the kitchen, in the two hours before the alarm:
+
+```yaml
+automation:
+  - alias: "Already up: no alarm"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.kitchen_motion
+        to: "on"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ 0 < state_attr('input_datetime.next_alarm', 'timestamp') - now().timestamp() < 2 * 3600 }}
+    actions:
+      - action: input_button.press
+        target:
+          entity_id: input_button.skip_next_alarm
+```
+
+How it works:
+
+- The app asks Home Assistant when the button was pressed: 2 minutes before an alarm, again half a minute before it,
+  and whenever it sends something or you open it. It keeps no connection, which a sleeping phone would lose. So until
+  then the phone, and the sensor, can still show the alarm.
+- **If Home Assistant doesn't answer, the alarm rings.** The same if you are not at home, and Home Assistant can only
+  be reached from there.
+- Only alarms with **Send as next alarm** can be skipped, and only the first of them. A repeating alarm skips one
+  time, an alarm that rings once is turned off, and a snooze ends. A notification says so.
+- A press counts for an alarm within the next 12 hours, and only once. It doesn't count for an alarm that you set or
+  changed after it.
 
 ### Together with hassalarm
 
