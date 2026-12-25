@@ -3,6 +3,12 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
+## 0.4.0
+
+- The list now also shows alarms from other apps on your phone, such as the clock that came with it. Tap the house if Home Assistant should know about the alarms from that app
+- The sensor in Home Assistant then has whichever alarm rings first, yours or the other app's
+- Android only shows the next alarm on the phone, so the app remembers those it has seen, and says if one may have changed
+
 ## 0.3.0
 
 - When you snooze an alarm, Home Assistant now gets the time at which it rings again. While an alarm rings, Home Assistant keeps its time until you dismiss it
