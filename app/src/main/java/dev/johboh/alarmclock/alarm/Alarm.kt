@@ -28,8 +28,11 @@ data class Alarm(
     val nextAt: Long? = null,
     /** When it rings again after a snooze. */
     val snoozedUntil: Long? = null,
-    /** The time that the user chose to skip: [nextAt] is the one after it. Of no meaning once it has passed. */
-    val skippedAt: Long? = null,
+    /**
+     * The days on which it is skipped, counted from 1970, in order: by the user, or by Home Assistant. Days and not
+     * moments, so that they stay right in another time zone. [nextAt] is never on one of them.
+     */
+    val skippedDays: List<Long> = emptyList(),
 ) {
     val snoozed: Boolean get() = snoozedUntil != null
 
@@ -40,8 +43,6 @@ data class Alarm(
 
     /** For the log: "06:45 Work". */
     val logName: String get() = String.format(Locale.ENGLISH, "%02d:%02d %s", hour, minute, label).trim()
-
-    fun isSkipping(now: Long): Boolean = enabled && skippedAt != null && skippedAt > now
 }
 
 enum class SoundKind {

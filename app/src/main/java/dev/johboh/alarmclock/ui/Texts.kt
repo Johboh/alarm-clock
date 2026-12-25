@@ -56,12 +56,20 @@ fun dayText(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String 
     }
 }
 
-/** "skips tomorrow, then Mon 28 Dec". */
-fun skipText(skipped: Long, next: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    "skips ${inSentence(dayText(skipped, now, zone))}, then ${inSentence(dayText(next, now, zone))}"
+/**
+ * When an alarm rings next and what it leaves out: "Tomorrow", "skips tomorrow and Sat 26 Dec, then Sun 27 Dec", or
+ * "Tomorrow, skips Sat 26 Dec". [skipped] is in order.
+ */
+fun nextText(next: Long, skipped: List<Long>, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun days(times: List<Long>) = times.map { inSentence(dayText(it, now, zone)) }
+        .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString() + " and " + it.last() }
+    val (before, after) = skipped.partition { it < next }
+    val day = dayText(next, now, zone)
+    return (if (before.isEmpty()) day else "skips ${days(before)}, then ${inSentence(day)}") + if (after.isEmpty()) "" else ", skips ${days(after)}"
+}
 
 /** "today", but "Mon 28 Dec". */
-private fun inSentence(day: String) = if (day.contains(' ')) day else day.lowercase()
+fun inSentence(day: String) = if (day.contains(' ')) day else day.lowercase()
 
 /** "07:00" or "7:00 AM", as the phone is set. */
 fun formatTime(context: Context, hour: Int, minute: Int): String {

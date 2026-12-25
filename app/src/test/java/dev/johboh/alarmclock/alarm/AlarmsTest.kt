@@ -1,8 +1,5 @@
 package dev.johboh.alarmclock.alarm
 
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,34 +14,9 @@ class AlarmsTest {
     private val stockholm = ZoneId.of("Europe/Stockholm")
     private var now = at("2026-12-24T21:00") // a Thursday
 
-    private val store = object : AlarmStore {
-        val rows = MutableStateFlow(emptyMap<Long, Alarm>())
-        override fun observeAll(): Flow<List<Alarm>> = rows.map { it.values.toList() }
-        override suspend fun all() = rows.value.values.sortedBy { it.position }
-        override suspend fun get(id: Long) = rows.value[id]
-        override suspend fun insert(alarm: Alarm): Long {
-            val id = (rows.value.keys.maxOrNull() ?: 0) + 1
-            rows.value += id to alarm.copy(id = id)
-            return id
-        }
-        override suspend fun update(alarm: Alarm) {
-            if (alarm.id in rows.value) rows.value += alarm.id to alarm
-        }
-        override suspend fun delete(id: Long) {
-            rows.value -= id
-        }
-    }
-
-    /** What Android was told: when each alarm fires. */
-    private val android = mutableMapOf<Long, Long>()
-    private val scheduler = object : AlarmScheduler {
-        override fun set(id: Long, at: Long) {
-            android[id] = at
-        }
-        override fun cancel(id: Long) {
-            android -= id
-        }
-    }
+    private val store = FakeStore()
+    private val scheduler = FakeScheduler()
+    private val android = scheduler.times
 
     private val rang = mutableListOf<Long>()
     private val missed = mutableListOf<Long>()
@@ -180,29 +152,68 @@ class AlarmsTest {
         assertEquals(ms("2026-12-26T07:00"), alarms.get(daily)!!.nextAt)
     }
 
+    /** The skipped times of alarm [id] that are to come. */
+    private suspend fun skipped(id: Long) = alarms.get(id)!!.skippedTimes(now.toInstant().toEpochMilli(), now.zone)
+
     @Test fun `skipping leaves out one time`() = runBlocking {
         val id = add(7, 0, Days.WEEKDAYS).id
-        val skipped = alarms.skip(id, ms("2026-12-25T07:00"))!!
-        assertEquals(ms("2026-12-25T07:00"), skipped.skippedAt)
-        assertTrue(skipped.isSkipping(ms("2026-12-25T06:59")))
-        assertFalse(skipped.isSkipping(ms("2026-12-25T07:00")))
+        val alarm = alarms.skip(id, ms("2026-12-25T07:00"))!!
+        assertEquals(listOf(ms("2026-12-25T07:00")), alarm.skippedTimes(ms("2026-12-25T06:59"), stockholm))
+        assertEquals(emptyList<Long>(), alarm.skippedTimes(ms("2026-12-25T07:00"), stockholm))
         assertEquals(ms("2026-12-28T07:00"), android[id])
         assertEquals(true, lastByUser)
 
-        // One at a time: a second tap changes nothing.
-        assertNull(alarms.skip(id, ms("2026-12-28T07:00")))
+        // A second tap on the same button changes nothing.
+        assertNull(alarms.skip(id, ms("2026-12-25T07:00")))
         fire(id)
         assertEquals(ms("2026-12-29T07:00"), android[id])
         assertEquals(1, rang.size)
-        assertNull(alarms.get(id)!!.skippedAt)
+        assertEquals(emptyList<Long>(), alarms.get(id)!!.skippedDays)
+    }
+
+    @Test fun `any time to come can be skipped, and several`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        alarms.skip(id, ms("2026-12-26T07:00"))
+        assertEquals("tomorrow it still rings", ms("2026-12-25T07:00"), android[id])
+        alarms.skip(id, ms("2026-12-25T07:00"))
+        assertEquals(listOf(ms("2026-12-25T07:00"), ms("2026-12-26T07:00")), skipped(id))
+        assertEquals(ms("2026-12-27T07:00"), android[id])
+
+        // After the first has passed the second still counts.
+        now = at("2026-12-25T12:00")
+        alarms.reschedule()
+        assertEquals(listOf(ms("2026-12-26T07:00")), skipped(id))
+        assertEquals(ms("2026-12-27T07:00"), android[id])
+        fire(id)
+        assertEquals(ms("2026-12-28T07:00"), android[id])
+    }
+
+    @Test fun `a time after the next one is skipped when it comes to that`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        alarms.skip(id, ms("2026-12-26T07:00"))
+        fire(id)
+        assertEquals(listOf(id), rang)
+        assertEquals(ms("2026-12-27T07:00"), android[id])
+    }
+
+    @Test fun `a time at which the alarm doesn't ring can't be skipped`() = runBlocking {
+        val id = add(7, 0, Days.WEEKDAYS).id
+        assertNull("on a Saturday", alarms.skip(id, ms("2026-12-26T07:00")))
+        assertNull("at another time", alarms.skip(id, ms("2026-12-25T07:01")))
+        assertNull("in the past", alarms.skip(id, ms("2026-12-24T07:00")))
+        assertEquals(ms("2026-12-25T07:00"), android[id])
+        alarms.setEnabled(id, false)
+        assertNull("when it is off", alarms.skip(id, ms("2026-12-25T07:00")))
     }
 
     @Test fun `a skip can be undone`() = runBlocking {
         val id = add(7, 0, Days.WEEKDAYS).id
         alarms.skip(id, ms("2026-12-25T07:00"))
-        assertNull(alarms.unskip(id)!!.skippedAt)
+        alarms.skip(id, ms("2026-12-28T07:00"))
+        assertEquals(ms("2026-12-25T07:00"), alarms.unskip(id, ms("2026-12-25T07:00"))!!.nextAt)
         assertEquals(ms("2026-12-25T07:00"), android[id])
-        assertNull("nothing to undo", alarms.unskip(id))
+        assertEquals("the other one stays", listOf(ms("2026-12-28T07:00")), skipped(id))
+        assertNull("nothing to undo", alarms.unskip(id, ms("2026-12-25T07:00")))
     }
 
     @Test fun `skipping an alarm for once turns it off`() = runBlocking {
@@ -229,7 +240,7 @@ class AlarmsTest {
         now = now.withZoneSameInstant(ZoneId.of("America/New_York"))
         alarms.reschedule()
         assertEquals(ZonedDateTime.parse("2026-12-26T07:00-05:00").toInstant().toEpochMilli(), android[id])
-        assertEquals(ZonedDateTime.parse("2026-12-25T07:00-05:00").toInstant().toEpochMilli(), alarms.get(id)!!.skippedAt)
+        assertEquals(listOf(ZonedDateTime.parse("2026-12-25T07:00-05:00").toInstant().toEpochMilli()), skipped(id))
         now = now.withZoneSameInstant(stockholm)
 
         alarms.save(skipped.copy(hour = 8))
@@ -239,8 +250,18 @@ class AlarmsTest {
     @Test fun `turning it off and on ends a skip`() = runBlocking {
         val id = add(7, 0, Days.EVERY_DAY).id
         alarms.skip(id, ms("2026-12-25T07:00"))
-        assertNull(alarms.setEnabled(id, false)!!.skippedAt)
+        assertEquals(emptyList<Long>(), alarms.setEnabled(id, false)!!.skippedDays)
         assertEquals(ms("2026-12-25T07:00"), alarms.setEnabled(id, true)!!.nextAt)
+    }
+
+    @Test fun `a skipped day when the clock changes`() = runBlocking {
+        now = at("2027-03-26T12:00") // summer time starts on Sunday 28 March, 02:00
+        val id = add(2, 30, Days.EVERY_DAY).id
+        val shifted = ZonedDateTime.parse("2027-03-28T03:30+02:00").toInstant().toEpochMilli()
+        alarms.skip(id, shifted)
+        assertEquals(listOf(shifted), skipped(id))
+        alarms.skip(id, ms("2027-03-27T02:30"))
+        assertEquals(ms("2027-03-29T02:30"), android[id])
     }
 
     @Test fun `the user's order is kept, and new alarms come last`() = runBlocking {
@@ -363,7 +384,8 @@ class AlarmsTest {
         assertEquals("INFO 06:45 Work: added. Every day, for Home Assistant. Rings Fri 25 Dec 06:45", log.last())
         alarms.skip(id, store.get(id)!!.nextAt!!)
         assertEquals("INFO 06:45 Work: skips Fri 25 Dec 06:45. Rings Sat 26 Dec 06:45", log.last())
-        alarms.unskip(id)
+        alarms.unskip(id, store.get(id)!!.skippedTimes(0).single())
+        assertEquals("INFO 06:45 Work: doesn't skip Fri 25 Dec 06:45 after all. Rings Fri 25 Dec 06:45", log.last())
 
         suspend fun fire(late: Long) {
             now = java.time.Instant.ofEpochMilli(android[id]!! + late).atZone(now.zone)

@@ -4,6 +4,7 @@ import dev.johboh.alarmclock.hass.HassSync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.ZoneOffset
 
 class UpcomingTest {
     private val now = 1_000_000_000L
@@ -34,14 +35,17 @@ class UpcomingTest {
         assertEquals(at - 30_000, nextCheck(listOf(alarm), at - 120_000, rangAt = 0, askToSkip = true))
         assertNull(nextCheck(listOf(alarm), at - 30_000, rangAt = 0, askToSkip = true))
         assertNull(nextCheck(listOf(alarm.copy(publish = false)), now, rangAt = 0, askToSkip = true))
-        // Before the end of a snooze too.
-        val snoozed = alarm(600).copy(publish = true, snoozedUntil = now + 10 * minute)
-        assertEquals(now + 8 * minute, nextCheck(listOf(snoozed), now, rangAt = 0, askToSkip = true))
+        // Not before the end of a snooze, which Home Assistant knows nothing about.
+        val snoozed = alarm(30).copy(publish = true, snoozedUntil = now + 10 * minute)
+        assertEquals(at - 120_000, nextCheck(listOf(snoozed), now, rangAt = 0, askToSkip = true))
     }
 
     @Test fun `it looks again when a time needn't be held any more`() {
         assertEquals(now - minute + HassSync.HOLD_MS, nextCheck(listOf(alarm(300)), now, rangAt = now - minute))
-        val skipping = alarm(300).copy(skippedAt = now + 10 * minute)
-        assertEquals(now + 10 * minute + HassSync.HOLD_MS, nextCheck(listOf(skipping), now, rangAt = 0))
+        // 1_000_000_000 is 12 January 1970, 13:46:40 in UTC: 11 days after the first.
+        val skipping = alarm(300).copy(hour = 13, minute = 50, skippedDays = listOf(11))
+        val skipped = (11 * 24 * 60 + 13 * 60 + 50) * minute
+        assertEquals(skipped + HassSync.HOLD_MS, nextCheck(listOf(skipping), now, rangAt = 0, zone = ZoneOffset.UTC))
+        assertEquals(skipped + HassSync.HOLD_MS, nextCheck(listOf(skipping), skipped + 1_000, rangAt = 0, zone = ZoneOffset.UTC))
     }
 }

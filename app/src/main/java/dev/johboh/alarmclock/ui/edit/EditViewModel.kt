@@ -34,9 +34,14 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
         private set
 
     /** What is wrong with the sensor of its own, if it has one. */
-    val entityError: String? get() = alarm.entityId.takeIf { alarm.publish && it.isNotBlank() }
-        ?.let { HassConfig.entity(it) }?.takeUnless { HassConfig.isEntity(it) }
-        ?.let { "$it can't be a sensor: it has to start with input_datetime." }
+    val entityError: String? get() {
+        val entity = HassConfig.entity(alarm.entityId).takeIf { alarm.publish && it.isNotEmpty() } ?: return null
+        return when {
+            !HassConfig.isEntity(entity) -> "$entity can't be a sensor: it has to start with input_datetime."
+            entity == hass.value.skipEntityId -> "$entity is the sensor for skipping"
+            else -> null
+        }
+    }
 
     val isDirty: Boolean get() = alarm != saved
 

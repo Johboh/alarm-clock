@@ -72,7 +72,7 @@ class Alarms(
             }
         } else {
             val sameTimes = before.hour == alarm.hour && before.minute == alarm.minute && before.days == alarm.days
-            val skipped = before.skippedAt.takeIf { sameTimes && before.enabled }
+            val skipped = if (sameTimes && before.enabled) before.skippedDays else emptyList()
             alarm.copy(position = before.position).planned(skipped).also {
                 put(it)
                 log.info((if (before.logName == it.logName) "" else "${before.logName} is now ") + "${it.logName}: saved. ${it.settings()}")
@@ -89,14 +89,15 @@ class Alarms(
     }
 
     /**
-     * Leaves out the time that a repeating alarm rings next, which is [at]. An alarm for once is turned off.
-     * Does nothing if it doesn't ring then any more: a notification can be tapped late.
+     * Leaves out the one time [at] of a repeating alarm. An alarm for once is turned off. Does nothing if it doesn't
+     * ring then, or is skipped then already: a notification can be tapped late, or twice.
      */
     suspend fun skip(id: Long, at: Long): Alarm? = change(byUser = true) {
-        val alarm = store.get(id)?.takeIf { it.enabled && it.nextAt == at && !it.isSkipping(now().ms()) }
+        val now = now()
+        val alarm = store.get(id)?.takeIf { it.occurrenceAt(at, now) != null && !it.isSkippedAt(at, now.zone) }
         when {
-            alarm == null -> null.also { log.warn("Nothing to skip: no alarm rings next at ${logTime(at)} any more") }
-            alarm.repeats -> alarm.copy(skippedAt = at).scheduled(now()).also {
+            alarm == null -> null.also { log.warn("Nothing to skip: the alarm doesn't ring at ${logTime(at)} any more") }
+            alarm.repeats -> alarm.copy(skippedDays = (alarm.skippedDays + dayOf(at, now.zone)).sorted()).scheduled(now).also {
                 put(it)
                 log.info("${it.logName}: skips ${logTime(at)}. ${it.rings()}")
             }
@@ -107,11 +108,13 @@ class Alarms(
         }
     }
 
-    /** Rings at the skipped time after all. */
-    suspend fun unskip(id: Long): Alarm? = change(byUser = true) {
-        store.get(id)?.takeIf { it.isSkipping(now().ms()) }?.copy(skippedAt = null)?.scheduled(now())?.also {
+    /** Rings at the skipped time [at] after all. */
+    suspend fun unskip(id: Long, at: Long): Alarm? = change(byUser = true) {
+        val now = now()
+        val alarm = store.get(id)?.takeIf { it.occurrenceAt(at, now) != null && it.isSkippedAt(at, now.zone) }
+        alarm?.copy(skippedDays = alarm.skippedDays - dayOf(at, now.zone))?.scheduled(now)?.also {
             put(it)
-            log.info("${it.logName}: not skipped after all. ${it.rings()}")
+            log.info("${it.logName}: doesn't skip ${logTime(at)} after all. ${it.rings()}")
         }
     }
 
@@ -219,16 +222,17 @@ class Alarms(
         if (repeats) copy(snoozedUntil = null).scheduled(now) else copy(enabled = false).planned()
 
     /** As it is when the user has just set it. */
-    private fun Alarm.planned(skipped: Long? = null): Alarm {
-        val clean = copy(nextAt = null, snoozedUntil = null, skippedAt = skipped)
-        return if (enabled) clean.scheduled(now()) else clean.copy(skippedAt = null)
+    private fun Alarm.planned(skipped: List<Long> = emptyList()): Alarm {
+        val clean = copy(nextAt = null, snoozedUntil = null, skippedDays = if (enabled) skipped else emptyList())
+        return if (enabled) clean.scheduled(now()) else clean
     }
 
-    /** With the times that follow [now], without the first of them while that is skipped. */
+    /** With the time that follows [now], without the skipped days that are over. */
     private fun Alarm.scheduled(now: ZonedDateTime): Alarm {
-        val first = nextOccurrence(now)
-        if (!repeats || !isSkipping(now.ms())) return copy(nextAt = first, skippedAt = null)
-        return copy(nextAt = nextOccurrence(Instant.ofEpochMilli(first).atZone(now.zone)), skippedAt = first)
+        // Yesterday's can be a minute ago, and the sensor may still have it.
+        val yesterday = now.toLocalDate().toEpochDay() - 1
+        val clean = copy(skippedDays = if (repeats) skippedDays.filter { it >= yesterday } else emptyList())
+        return clean.copy(nextAt = clean.nextOccurrence(now))
     }
 
     private fun ZonedDateTime.ms(): Long = toInstant().toEpochMilli()

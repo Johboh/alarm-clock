@@ -71,14 +71,14 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     fun saveAndTest() {
         working = true
         result = null
-        form = form.copy(entityId = HassConfig.entity(form.entityId), skipButton = HassConfig.button(form.skipButton))
+        form = form.copy(entityId = HassConfig.entity(form.entityId), skipEntityId = HassConfig.entity(form.skipEntityId))
         store.save(form)
         container.log.hass.info(
-            "Settings saved: ${form.url}, ${form.entityId}" + if (form.skipButton.isEmpty()) "" else ", ${form.skipButton}",
+            "Settings saved: ${form.url}, ${form.entityId}, " + form.skipEntityId.ifEmpty { "no sensor for skipping" },
         )
         viewModelScope.launch {
             val outcome = container.hass.sync(test = true).let { if (it is HassResult.Failed) it else container.hassSkip.check(test = true) }
-            // The app is to ask for the button before the next alarm.
+            // The app is to look for a skip before the next alarm.
             container.changed(byUser = true)
             // No contact now: goes on trying in the background.
             if (outcome is HassResult.Failed && outcome.retry) HassWorker.start(app)
@@ -181,23 +181,25 @@ fun HassScreen(onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            val button = HassConfig.button(form.skipButton)
-            val buttonOk = button.isEmpty() || HassConfig.isButton(button)
+            val skip = HassConfig.entity(form.skipEntityId)
+            val skipOk = skip.isEmpty() || HassConfig.isEntity(skip) && skip != entity
             OutlinedTextField(
-                value = form.skipButton,
-                onValueChange = { value -> viewModel.update { it.copy(skipButton = value) } },
-                label = { Text("Skip button (optional)") },
-                placeholder = { Text(HassConfig.EXAMPLE_BUTTON) },
+                value = form.skipEntityId,
+                onValueChange = { value -> viewModel.update { it.copy(skipEntityId = value) } },
+                label = { Text("Sensor for skipping (optional)") },
+                placeholder = { Text(HassConfig.DEFAULT_SKIP_ENTITY) },
                 supportingText = {
                     Text(
                         when {
-                            button.isEmpty() -> "A button in Home Assistant, pressed there to skip the next alarm. For example when you are already up."
-                            buttonOk -> "$button. The app looks if it was pressed 2 minutes before an alarm, and again just before it."
-                            else -> "A button, such as ${HassConfig.EXAMPLE_BUTTON}"
+                            skip.isEmpty() -> "Without it Home Assistant can't skip an alarm. For example ${HassConfig.DEFAULT_SKIP_ENTITY}"
+                            skip == entity -> "This can't be the same as the sensor above"
+                            skipOk -> "$skip, also with date and time. Home Assistant sets it to the time of the alarm that is to be skipped. " +
+                                "The app looks there 2 minutes before an alarm, and again just before it."
+                            else -> "A date and time sensor, such as ${HassConfig.DEFAULT_SKIP_ENTITY}"
                         },
                     )
                 },
-                isError = !buttonOk,
+                isError = !skipOk,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -205,7 +207,7 @@ fun HassScreen(onBack: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = viewModel::saveAndTest,
-                    enabled = form.copy(entityId = entity).complete && buttonOk && url != null && !viewModel.working,
+                    enabled = form.copy(entityId = entity).complete && skipOk && url != null && !viewModel.working,
                 ) {
                     Text(if (viewModel.working) "Sending…" else "Save and send")
                 }
@@ -214,11 +216,15 @@ fun HassScreen(onBack: () -> Unit) {
             LaunchedEffect(viewModel.result) { if (viewModel.result != null) scroll.animateScrollTo(scroll.maxValue) }
             when (val result = viewModel.result) {
                 null -> {}
-                HassResult.Ok -> Text(
+                HassResult.Ok, HassResult.Missing -> Text(
                     "Home Assistant has it: " + when (val sent = status[form.entityId]?.sent) {
                         null, NO_ALARM -> "no alarm."
                         else -> formatDayAndTime(context, sent * 1000) + "."
-                    } + if (form.skipButton.isEmpty()) "" else " The skip button is there.",
+                    } + when {
+                        result == HassResult.Missing -> " It has no ${form.skipEntityId} yet: until then it can't skip an alarm."
+                        form.skipEntityId.isEmpty() -> ""
+                        else -> " It can skip an alarm with ${form.skipEntityId}."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )

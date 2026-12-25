@@ -89,8 +89,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
             alarms::all,
             hassSettings,
             hassClient,
-            doneUntil = { settings.pressesDoneUntil },
-            setDoneUntil = { settings.pressesDoneUntil = it },
+            handled = { settings.skipHandled },
+            setHandled = { settings.skipHandled = it },
             skip = ::skipForHass,
             log.hass,
         )
@@ -112,7 +112,6 @@ class AppContainer(private val context: Context) : AlarmEvents {
 
     override fun ring(alarm: Alarm) {
         settings.lastRangAt = System.currentTimeMillis()
-        settings.pressesDoneUntil = settings.lastRangAt
         try {
             RingService.ring(context, alarm)
         } catch (e: Exception) {
@@ -128,7 +127,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
         log.app.info("The app was opened")
         reschedule()
         if (!unlocked) return
-        // Before the button, as the list shows what comes of it.
+        // First, as the list shows what comes of it.
         syncHass()
         hassSkip.check()
     }
@@ -142,20 +141,12 @@ class AppContainer(private val context: Context) : AlarmEvents {
 
     override suspend fun changed(byUser: Boolean) {
         // Home Assistant is to have what the user has just set, and not to wait for an alarm that rang.
-        if (byUser) {
-            settings.lastRangAt = 0
-            // Nor may Home Assistant skip an alarm that was set after it asked for that.
-            settings.pressesDoneUntil = maxOf(settings.pressesDoneUntil, System.currentTimeMillis())
-        }
+        if (byUser) settings.lastRangAt = 0
         refresh()
     }
 
-    private suspend fun skipForHass(alarm: Alarm) {
-        val at = alarm.ringsAt ?: return
-        val skipped = if (alarm.snoozed) alarms.cancelSnooze(alarm.id) else alarms.skip(alarm.id, at)
-        if (skipped == null) return
-        notifications.clearSnoozed(alarm.id)
-        notifications.showSkippedByHass(alarm, at)
+    private suspend fun skipForHass(alarm: Alarm, at: Long) {
+        if (alarms.skip(alarm.id, at) != null) notifications.showSkippedByHass(alarm, at)
     }
 
     fun logExits() {
@@ -187,7 +178,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
             val all = alarms.all()
             val now = System.currentTimeMillis()
             notifications.showUpcoming(upcoming(all, now))
-            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt, askToSkip = unlocked && hassSettings.config.value.skipButton.isNotEmpty()))
+            val askToSkip = unlocked && hassSettings.config.value.let { it.complete && it.skipEntityId.isNotEmpty() }
+            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt, askToSkip))
             HassWorker.start(context)
         } catch (e: CancellationException) {
             throw e

@@ -53,8 +53,8 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { alarm.nextAt?.let { container.alarms.skip(alarm.id, it) } }
     }
 
-    fun unskip(alarm: Alarm) {
-        viewModelScope.launch { container.alarms.unskip(alarm.id) }
+    fun unskip(alarm: Alarm, at: Long) {
+        viewModelScope.launch { container.alarms.unskip(alarm.id, at) }
     }
 
     /** [ids] is the whole list, as it is to be. */

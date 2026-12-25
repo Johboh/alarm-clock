@@ -1,86 +1,142 @@
 package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.alarm.isSkippedAt
+import dev.johboh.alarmclock.alarm.occurrenceAt
+import dev.johboh.alarmclock.log.LogLevel
 import dev.johboh.alarmclock.log.Logger
 import dev.johboh.alarmclock.log.logTime
 import dev.johboh.alarmclock.log.logTimeExact
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.ZonedDateTime
 
-/**
- * How long before an alarm the button in Home Assistant counts for it. Less than a day, or pressing it because
- * somebody is up, just after the alarm of today, would skip that of tomorrow.
- */
-const val SKIP_WINDOW_MS = 12 * 60 * 60 * 1000L
-
-/** How long before an alarm the app asks if the button was pressed. The second time is for what the first one missed. */
+/** How long before an alarm the app looks if it is to be skipped. The second time is for what the first one missed. */
 val SKIP_CHECKS_MS = listOf(120_000L, 30_000L)
 
-/** The next alarm that is for Home Assistant: the only one that it can skip, also when it is a snooze. */
-private fun nextPublished(alarms: List<Alarm>, now: Long): Alarm? =
-    alarms.filter { alarm -> alarm.enabled && alarm.publish && alarm.ringsAt.let { it != null && it > now } }.minByOrNull { it.ringsAt!! }
+/** A helper that was never set has a time in the first days of 1970. */
+private const val UNSET_SECONDS = 2 * 24 * 60 * 60L
+
+/** What becomes of the time that Home Assistant asks to skip. */
+sealed interface SkipDecision {
+    /** There is no time to skip. */
+    data object Unset : SkipDecision
+
+    /** This very time was dealt with before. If the alarm rings now, that is because the user wants it to. */
+    data object Handled : SkipDecision
+    data object Past : SkipDecision
+
+    /** No alarm rings then: it was moved, turned off or deleted. It never means another one instead. */
+    data object NoMatch : SkipDecision
+    data object SkippedAlready : SkipDecision
+
+    /** Mostly one alarm, but several can ring at the same minute. */
+    data class Skip(val alarms: List<Alarm>) : SkipDecision
+}
 
 /**
- * The alarm that is to be skipped because the button was pressed at [press], or null. A press before [after] is of
- * no use any more: it did its work, or an alarm has rung or was changed since.
+ * What to do about [seconds], the time to skip in epoch seconds as Home Assistant has it, or null. [handled] is the
+ * one that was dealt with last. Only for alarms that are sent to Home Assistant, and to the minute.
  */
-fun skippedBy(press: Long, alarms: List<Alarm>, after: Long, now: Long): Alarm? =
-    nextPublished(alarms, now)?.takeIf { press > after && press >= it.ringsAt!! - SKIP_WINDOW_MS }
+fun skipDecision(seconds: Long?, handled: Long?, alarms: List<Alarm>, now: ZonedDateTime): SkipDecision {
+    if (seconds == null || seconds < UNSET_SECONDS) return SkipDecision.Unset
+    if (seconds == handled) return SkipDecision.Handled
+    val at = seconds * 1000
+    val matches = alarms.filter { it.publish && it.occurrenceAt(at, now) != null }
+    val toSkip = matches.filterNot { it.isSkippedAt(at, now.zone) }
+    return when {
+        toSkip.isNotEmpty() -> SkipDecision.Skip(toSkip)
+        matches.isNotEmpty() -> SkipDecision.SkippedAlready
+        at <= now.toInstant().toEpochMilli() -> SkipDecision.Past
+        else -> SkipDecision.NoMatch
+    }
+}
 
 /**
- * Lets Home Assistant skip the next alarm, with a button there. The app asks when it was pressed, some times before
- * an alarm, instead of keeping a connection that a sleeping phone would lose. Without an answer the alarm rings.
+ * Lets Home Assistant skip an alarm, by setting a date and time helper there to when it rings. The app looks at it
+ * some times before an alarm, and whenever it is in contact anyway, instead of keeping a connection that a sleeping
+ * phone would lose. Without an answer the alarm rings.
  */
 class HassSkip(
     private val alarms: suspend () -> List<Alarm>,
     private val store: HassStore,
     private val client: HassClient,
-    /** Up to when presses have been dealt with, see [skippedBy]. */
-    private val doneUntil: () -> Long,
-    private val setDoneUntil: (Long) -> Unit,
-    private val skip: suspend (Alarm) -> Unit,
+    /** The last value of the helper that was dealt with, also before the app was started again. */
+    private val handled: () -> Long?,
+    private val setHandled: (Long) -> Unit,
+    /** Skips an alarm at the given time, in epoch milliseconds. */
+    private val skip: suspend (Alarm, Long) -> Unit,
     private val log: Logger = Logger.NONE,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val now: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     private val mutex = Mutex()
     private var askedAt = 0L
     private var lastResult: HassResult = HassResult.Ok
     private var lastLine: String? = null
 
-    /** With [test] it also asks when there is nothing to skip, to find out if the button is there. */
+    /** With [test] it also looks when there is nothing to skip, to find out if the helper is there. */
     suspend fun check(test: Boolean = false): HassResult = mutex.withLock {
         val config = store.config.value
-        if (!config.complete || config.skipButton.isEmpty()) return HassResult.Ok
-        val next = nextPublished(alarms(), now())
-        if (!test && (next == null || next.ringsAt!! - now() > SKIP_WINDOW_MS)) return HassResult.Ok
+        val entity = config.skipEntityId
+        if (!config.complete || entity.isEmpty()) return HassResult.Ok
+        val published = alarms().filter { it.publish }
+        if (entity == config.entityId || published.any { it.publishedTo(config) == entity }) {
+            // It would skip every alarm that is sent.
+            val message = "$entity gets the time of the next alarm. The one for skipping has to be another"
+            line(LogLevel.ERROR, message, always = false)
+            return HassResult.Failed(message, retry = false)
+        }
+        val next = published.filter { alarm -> alarm.enabled && alarm.nextAt.let { it != null && it > nowMs() } }.minByOrNull { it.nextAt!! }
+        if (!test && next == null) return HassResult.Ok
 
         // Several things can ask for this at the same moment. Just before an alarm every try counts.
-        val soon = next != null && next.ringsAt!! - now() <= SKIP_CHECKS_MS.max() + 60_000
-        if (!test && now() - askedAt in 0..FRESH_MS && (lastResult == HassResult.Ok || !soon)) return lastResult
+        val soon = next != null && next.nextAt!! - nowMs() <= SKIP_CHECKS_MS.max() + 60_000
+        if (!test && nowMs() - askedAt in 0..FRESH_MS && (lastResult !is HassResult.Failed || !soon)) return lastResult
 
-        val button = config.skipButton
-        val (press, result) = client.pressed(config, button)
-        askedAt = now()
+        val (seconds, result) = client.toSkip(config, entity)
+        askedAt = nowMs()
         lastResult = result
-        if (result is HassResult.Failed) {
-            log.warn("$button: could not be asked. ${result.message}" + (next?.let { ". ${it.logName} rings unless it is asked in time" } ?: ""))
-            return result
-        }
-        // With the alarms as they are now, after waiting for the answer.
-        val skipped = press?.let { skippedBy(it, alarms(), doneUntil(), now()) }
-        if (skipped != null) {
-            log.info("$button: pressed ${logTimeExact(press)}. Skips ${skipped.logName}, ${logTime(skipped.ringsAt!!)}")
-            // First, so that whatever happens it can't skip another one as well. The clocks may differ a little.
-            setDoneUntil(maxOf(press, now()))
-            skip(skipped)
-        } else {
-            val line = "$button: " + (if (press == null) "never pressed" else "last pressed ${logTimeExact(press)}, which doesn't count now")
-            // The same answer is only of interest just before an alarm.
-            if (soon || line != lastLine) log.info(line + if (soon) ". ${next.logName} rings" else "")
-            lastLine = line
+        val rings = if (soon) ". ${next.logName} rings" else ""
+        when (result) {
+            is HassResult.Failed -> line(LogLevel.WARN, "$entity: could not be read. ${result.message}$rings", always = true)
+            HassResult.Missing -> line(LogLevel.INFO, "$entity: Home Assistant doesn't have it, so it can't skip an alarm", always = false)
+            HassResult.Ok -> decide(entity, seconds, rings)
         }
         result
     }
+
+    private suspend fun decide(entity: String, seconds: Long?, rings: String) {
+        val soon = rings.isNotEmpty()
+        val now = now()
+        val time = seconds?.let { logTimeExact(it * 1000, now.zone) }
+        // With the alarms as they are now, after waiting for the answer.
+        when (val decision = skipDecision(seconds, handled(), alarms(), now)) {
+            SkipDecision.Unset -> line(LogLevel.INFO, "$entity: nothing to skip$rings", soon)
+            SkipDecision.Handled -> line(LogLevel.INFO, "$entity: still has $time, which was dealt with$rings", soon)
+            SkipDecision.Past -> line(LogLevel.INFO, "$entity: has $time, which has passed$rings", soon)
+            SkipDecision.NoMatch -> line(LogLevel.WARN, "$entity: has $time, but no alarm for Home Assistant rings then. Nothing is skipped$rings", soon)
+            SkipDecision.SkippedAlready -> {
+                line(LogLevel.INFO, "$entity: has $time, which is skipped already", always = true)
+                setHandled(seconds!!)
+            }
+            is SkipDecision.Skip -> {
+                for (alarm in decision.alarms) {
+                    line(LogLevel.INFO, "$entity: has $time. Skips ${alarm.logName}, ${logTime(seconds!! * 1000, now.zone)}", always = true)
+                    skip(alarm, seconds * 1000)
+                }
+                // Last: if the app ends before this, the alarm is found skipped the next time.
+                setHandled(seconds!!)
+            }
+        }
+    }
+
+    /** The same line again and again is only of interest just before an alarm. */
+    private fun line(level: LogLevel, message: String, always: Boolean) {
+        if (always || message != lastLine) log.write(level, message, nowMs())
+        lastLine = message
+    }
+
+    private fun nowMs(): Long = now().toInstant().toEpochMilli()
 
     private companion object {
         /** For so long the answer of Home Assistant counts. */

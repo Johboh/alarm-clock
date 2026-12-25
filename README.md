@@ -126,23 +126,22 @@ automation:
 
 ### Skip an alarm from Home Assistant
 
-Home Assistant can skip the next alarm, for example because it sees that you are already up. It does that with a
-button, which an automation or you can press.
+Home Assistant can skip an alarm, for example because it sees that you are already up. It does that by writing the
+time of that alarm in a second date and time helper.
 
-1. In Home Assistant, go to **Settings > Devices & services > Helpers > Create helper > Button**, and name it
-   `Skip next alarm`. It becomes `input_button.skip_next_alarm`.
-2. In the app, fill that in under **Skip button**, on the page for Home Assistant.
-
-Or in `configuration.yaml`:
+In Home Assistant, make one like the first and name it `Skip alarm at`. It becomes `input_datetime.skip_alarm_at`,
+which is what the app uses unless you change it under **Sensor for skipping**. Or in `configuration.yaml`:
 
 ```yaml
-input_button:
-  skip_next_alarm:
-    name: Skip next alarm
+input_datetime:
+  skip_alarm_at:
+    name: Skip alarm at
+    has_date: true
+    has_time: true
     icon: mdi:alarm-off
 ```
 
-An automation that presses it when there is movement in the kitchen, in the two hours before the alarm:
+An automation that skips the next alarm when there is movement in the kitchen, in the two hours before it:
 
 ```yaml
 automation:
@@ -156,22 +155,31 @@ automation:
         value_template: >
           {{ 0 < state_attr('input_datetime.next_alarm', 'timestamp') - now().timestamp() < 2 * 3600 }}
     actions:
-      - action: input_button.press
+      - action: input_datetime.set_datetime
         target:
-          entity_id: input_button.skip_next_alarm
+          entity_id: input_datetime.skip_alarm_at
+        data:
+          datetime: "{{ states('input_datetime.next_alarm') }}"
 ```
+
+Keep the condition. Once an alarm is skipped, the sensor has the time of the one after it, and without the condition
+the next movement would ask to skip that one too.
 
 How it works:
 
-- The app asks Home Assistant when the button was pressed: 2 minutes before an alarm, again half a minute before it,
-  and whenever it sends something or you open it. It keeps no connection, which a sleeping phone would lose. So until
-  then the phone, and the sensor, can still show the alarm.
+- The app looks at the helper 2 minutes before an alarm, again half a minute before it, and whenever it sends
+  something or you open it. It keeps no connection, which a sleeping phone would lose. So until then the phone, and
+  the sensor, can still show the alarm.
 - **If Home Assistant doesn't answer, the alarm rings.** The same if you are not at home, and Home Assistant can only
   be reached from there.
-- Only alarms with **Send as next alarm** can be skipped, and only the first of them. A repeating alarm skips one
-  time, an alarm that rings once is turned off, and a snooze ends. A notification says so.
-- A press counts for an alarm within the next 12 hours, and only once. It doesn't count for an alarm that you set or
-  changed after it.
+- Only the alarm that rings at exactly that date and time is skipped, to the minute. If there is none, because it was
+  moved, turned off or deleted, or if the time has passed, nothing is skipped: never another alarm instead.
+- Every time counts once. If you tap **Don't skip** in the app, the alarm rings, although the helper still has its
+  time.
+- It can be a later time than that of the next alarm, such as the day after tomorrow. The alarms before it still ring.
+- Only alarms with **Send as next alarm** can be skipped. A repeating alarm skips that one time, and an alarm that
+  rings once is turned off. A notification says so. A snooze goes on.
+- Without the helper, or with the field left empty, everything else works as before.
 
 ### Together with hassalarm
 
@@ -198,7 +206,7 @@ Android's settings, until you open it again.
 - Alarms: every change and the time that Android was told, when each rang and how late, at which volume, and how it
   ended. Also those that were missed.
 - Home Assistant: every time that was sent or looked up, what went wrong, how long it took, over which network, and
-  what the skip button said.
+  what it asked to skip.
 - App: restarts of the phone, updates, a new clock or time zone, why Android ended the app, such as a forced stop, and
   the settings of the phone that are in the way of the alarms.
 

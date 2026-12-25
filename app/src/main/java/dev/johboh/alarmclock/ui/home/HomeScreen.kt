@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.alarm.skippedTimes
 import dev.johboh.alarmclock.hass.HassConfig
 import dev.johboh.alarmclock.hass.PublishState
 import dev.johboh.alarmclock.hass.publishErrors
@@ -68,8 +69,9 @@ import dev.johboh.alarmclock.ui.HassHouse
 import dev.johboh.alarmclock.ui.WarningCard
 import dev.johboh.alarmclock.ui.dayText
 import dev.johboh.alarmclock.ui.formatTime
+import dev.johboh.alarmclock.ui.inSentence
+import dev.johboh.alarmclock.ui.nextText
 import dev.johboh.alarmclock.ui.repeatText
-import dev.johboh.alarmclock.ui.skipText
 import dev.johboh.alarmclock.ui.untilText
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -161,7 +163,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                         onEnabledChange = { viewModel.setEnabled(alarm, it) },
                         onCancelSnooze = { viewModel.cancelSnooze(alarm) },
                         onSkip = { viewModel.skip(alarm) },
-                        onUnskip = { viewModel.unskip(alarm) },
+                        onUnskip = { viewModel.unskip(alarm, it) },
                         onOpenLog = { onOpenLog(alarm.id) },
                     )
                 }
@@ -194,14 +196,16 @@ private fun AlarmCard(
     onEnabledChange: (Boolean) -> Unit,
     onCancelSnooze: () -> Unit,
     onSkip: () -> Unit,
-    onUnskip: () -> Unit,
+    onUnskip: (Long) -> Unit,
     onOpenLog: () -> Unit,
     dragging: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val shown = if (alarm.enabled) 1f else 0.6f
-    val skipping = alarm.isSkipping(now)
+    val skipped = alarm.skippedTimes(after = now)
+    /** What is skipped before it rings again, and what after that. */
+    val (before, later) = skipped.partition { it < (alarm.nextAt ?: 0) }
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -223,8 +227,7 @@ private fun AlarmCard(
                         when {
                             snoozedUntil != null -> "Snoozed until ${formatTime(context, snoozedUntil)}"
                             next == null -> repeatText(alarm.days)
-                            skipping -> "${repeatText(alarm.days)} · ${skipText(alarm.skippedAt!!, next, now)}"
-                            else -> "${repeatText(alarm.days)} · ${dayText(next, now)}"
+                            else -> "${repeatText(alarm.days)} · ${nextText(next, skipped, now)}"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -232,11 +235,12 @@ private fun AlarmCard(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Switch(checked = alarm.enabled, onCheckedChange = onEnabledChange)
                     when {
-                        skipping -> TextButton(onClick = onUnskip) { Text("Don't skip") }
+                        before.isNotEmpty() -> TextButton(onClick = { onUnskip(before.first()) }) { Text("Don't skip") }
                         alarm.enabled && alarm.repeats && !alarm.snoozed -> TextButton(onClick = onSkip) { Text("Skip next") }
                     }
                 }
             }
+            for (at in later) TextButton(onClick = { onUnskip(at) }) { Text("Don't skip ${inSentence(dayText(at, now))}") }
             if (alarm.snoozed) TextButton(onClick = onCancelSnooze) { Text("Dismiss the snooze") }
         }
     }

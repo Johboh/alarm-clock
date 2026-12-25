@@ -10,6 +10,10 @@ import java.util.Locale
 
 class TextsTest {
     private val sweden = Locale.forLanguageTag("sv-SE")
+    private val zone = ZoneId.of("Europe/Stockholm")
+    private val now = ms("2026-12-24T21:00")
+
+    private fun ms(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
 
     @Test fun repeat() {
         assertEquals("Once", repeatText(Days.ONCE, sweden))
@@ -38,12 +42,17 @@ class TextsTest {
     }
 
     @Test fun day() {
-        val zone = ZoneId.of("Europe/Stockholm")
-        fun ms(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
-        val now = ms("2026-12-24T21:00")
         assertEquals("Today", dayText(ms("2026-12-24T23:59"), now, zone))
         assertEquals("Tomorrow", dayText(ms("2026-12-25T00:00"), now, zone))
         assertEquals("Mon 28 Dec", dayText(ms("2026-12-28T07:00"), now, zone))
-        assertEquals("skips tomorrow, then Mon 28 Dec", skipText(ms("2026-12-25T07:00"), ms("2026-12-28T07:00"), now, zone))
+    }
+
+    @Test fun `what is skipped`() {
+        fun text(next: String, vararg skipped: String) = nextText(ms(next), skipped.map(::ms), now, zone)
+        assertEquals("Tomorrow", text("2026-12-25T07:00"))
+        assertEquals("skips tomorrow, then Mon 28 Dec", text("2026-12-28T07:00", "2026-12-25T07:00"))
+        assertEquals("skips tomorrow and Sat 26 Dec, then Sun 27 Dec", text("2026-12-27T07:00", "2026-12-25T07:00", "2026-12-26T07:00"))
+        assertEquals("Tomorrow, skips Sun 27 Dec", text("2026-12-25T07:00", "2026-12-27T07:00"))
+        assertEquals("skips tomorrow, then Sat 26 Dec, skips Sun 27 Dec", text("2026-12-26T07:00", "2026-12-25T07:00", "2026-12-27T07:00"))
     }
 }

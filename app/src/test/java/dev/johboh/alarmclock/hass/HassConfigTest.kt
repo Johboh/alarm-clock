@@ -1,11 +1,15 @@
 package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.alarm.Days
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 class HassConfigTest {
     @Test fun addresses() {
@@ -103,11 +107,10 @@ class HassConfigTest {
         assertEquals(emptyList<String>(), publishErrors(alarms, config, status - "input_datetime.own" - "input_datetime.old", now = 0))
     }
 
-    @Test fun `the skip button can be typed in short`() {
-        assertEquals("input_button.skip_next_alarm", HassConfig.button(" Skip next alarm"))
-        assertEquals("button.awake", HassConfig.button("button.awake"))
-        assertEquals("", HassConfig.button(" "))
-        assertEquals(listOf(true, true, false, false), listOf("input_button.a", "button.a", "input_boolean.a", "").map(HassConfig::isButton))
+    @Test fun `the sensor for skipping has a name from the start, and can be left out`() {
+        assertEquals("input_datetime.skip_alarm_at", HassConfig().skipEntityId)
+        assertEquals("input_datetime.skip_alarm_at", HassConfig.entity(" Skip alarm at"))
+        assertEquals("", HassConfig.entity(" "))
     }
 
     @Test fun `a snooze is not published`() {
@@ -117,13 +120,19 @@ class HassConfigTest {
     }
 
     @Test fun `a skipped alarm makes way at once, or after its time, as set`() {
-        val alarms = listOf(alarm(5_000_000).copy(skippedAt = 2_000_000))
-        fun time(atOnce: Boolean, now: Long) = timesToPublish(alarms, config.copy(skipAtOnce = atOnce), now)["input_datetime.all"]
-        assertEquals(5_000L, time(atOnce = true, now = 1_000_000))
-        assertEquals(2_000L, time(atOnce = false, now = 1_000_000))
-        // Held for as long as if it had rung.
-        assertEquals(2_000L, time(atOnce = false, now = 2_030_000))
-        assertEquals(5_000L, time(atOnce = false, now = 2_000_000 + HassSync.HOLD_MS))
+        val zone = ZoneId.systemDefault()
+        fun ms(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+        val skipped = ms("2026-12-26T07:00")
+        val next = ms("2026-12-28T07:00")
+        val days = listOf("2026-12-26", "2026-12-27").map { LocalDate.parse(it).toEpochDay() }
+        val alarms = listOf(Alarm(hour = 7, minute = 0, days = Days.EVERY_DAY, publish = true, nextAt = next, skippedDays = days))
+        fun time(atOnce: Boolean, now: Long) = timesToPublish(alarms, config.copy(skipAtOnce = atOnce), now)["input_datetime.all"]!! * 1000
+        assertEquals(next, time(atOnce = true, now = ms("2026-12-25T12:00")))
+        assertEquals(skipped, time(atOnce = false, now = ms("2026-12-25T12:00")))
+        // Held for as long as if it had rung, and then it is the turn of the second.
+        assertEquals(skipped, time(atOnce = false, now = skipped + 30_000))
+        assertEquals(ms("2026-12-27T07:00"), time(atOnce = false, now = skipped + HassSync.HOLD_MS))
+        assertEquals(next, time(atOnce = false, now = ms("2026-12-27T07:00") + HassSync.HOLD_MS))
     }
 
     @Test fun `the time of a ringing alarm is held for a while`() {

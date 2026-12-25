@@ -97,9 +97,9 @@ class Notifications(private val context: Context) {
 
     /** It rang nobody out of bed: tells why. [at] is when it would have rung. */
     fun showSkippedByHass(alarm: Alarm, at: Long) = show(
-        ID_SKIPPED,
+        ID_SKIPPED + alarm.id.toInt(),
         CHANNEL_UPCOMING,
-        title = "Skipped: ${formatTime(context, at)}" + if (alarm.label.isBlank()) "" else ", ${alarm.label}",
+        title = "Skipped: ${formatDayAndTime(context, at)}" + if (alarm.label.isBlank()) "" else ", ${alarm.label}",
         text = "Home Assistant asked for it.",
     )
 
@@ -156,12 +156,12 @@ class Notifications(private val context: Context) {
     companion object {
         const val ID_RINGING = 1
         private const val ID_UPCOMING = 2
-        private const val ID_SKIPPED = 3
         private const val CHANNEL_RINGING = "ringing"
         private const val CHANNEL_SNOOZED = "snoozed"
         private const val CHANNEL_UPCOMING = "upcoming"
         private const val CHANNEL_MISSED = "missed"
         private const val ID_SNOOZED = 100_000
         private const val ID_MISSED = 200_000
+        private const val ID_SKIPPED = 300_000
     }
 }

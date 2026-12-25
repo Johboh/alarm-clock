@@ -68,10 +68,10 @@ class AppSettings(context: Context) {
         get() = prefs.getLong(KEY_LAST_RANG, 0)
         set(value) = prefs.edit { putLong(KEY_LAST_RANG, value) }
 
-    /** Presses of the button in Home Assistant before this are of no use any more, see HassSkip. */
-    var pressesDoneUntil: Long
-        get() = prefs.getLong(KEY_PRESSES_DONE, 0)
-        set(value) = prefs.edit { putLong(KEY_PRESSES_DONE, value) }
+    /** The last time to skip, in epoch seconds, that Home Assistant asked for and that was dealt with. See HassSkip. */
+    var skipHandled: Long?
+        get() = prefs.getLong(KEY_SKIP_HANDLED, 0).takeIf { it != 0L }
+        set(value) = prefs.edit { putLong(KEY_SKIP_HANDLED, value ?: 0) }
 
     /** Up to when it was logged why the app ended, see ProcessExits. */
     var lastExitSeen: Long
@@ -85,7 +85,7 @@ class AppSettings(context: Context) {
         const val KEY_UPDATE_CHECK = "update_check"
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
-        const val KEY_PRESSES_DONE = "presses_done_until"
+        const val KEY_SKIP_HANDLED = "skip_handled"
         const val KEY_LAST_EXIT = "last_exit_seen"
     }
 }

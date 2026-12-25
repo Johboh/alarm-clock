@@ -1,7 +1,10 @@
 package dev.johboh.alarmclock.alarm
 
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /** Days of the week as bits: Monday is 1, Sunday is 64. */
@@ -36,5 +39,33 @@ fun nextOccurrence(hour: Int, minute: Int, days: Int, after: ZonedDateTime): Zon
     error("No day in $days")
 }
 
-fun Alarm.nextOccurrence(after: ZonedDateTime): Long =
-    nextOccurrence(hour, minute, days, after).toInstant().toEpochMilli()
+/** The first time after [after] that isn't skipped. */
+fun Alarm.nextOccurrence(after: ZonedDateTime): Long {
+    var at = nextOccurrence(hour, minute, days, after)
+    while (at.toLocalDate().toEpochDay() in skippedDays) at = nextOccurrence(hour, minute, days, at)
+    return at.toInstant().toEpochMilli()
+}
+
+/** The skipped times after [after], in order. */
+fun Alarm.skippedTimes(after: Long, zone: ZoneId = ZoneId.systemDefault()): List<Long> =
+    if (enabled) skippedDays.map { timeOn(it, zone) }.filter { it > after } else emptyList()
+
+/** The time in the same minute as [at] that this alarm has after [now], skipped or not. Null if it has none. */
+fun Alarm.occurrenceAt(at: Long, now: ZonedDateTime): Long? {
+    if (!enabled) return null
+    val day = dayOf(at, now.zone)
+    val time = when {
+        !repeats -> nextAt
+        Days.has(days, LocalDate.ofEpochDay(day).dayOfWeek) -> timeOn(day, now.zone)
+        else -> null
+    }
+    return time?.takeIf { it > now.toInstant().toEpochMilli() && it / 60_000 == at / 60_000 }
+}
+
+fun Alarm.isSkippedAt(at: Long, zone: ZoneId): Boolean = dayOf(at, zone) in skippedDays
+
+/** The day of [at], counted from 1970. */
+fun dayOf(at: Long, zone: ZoneId): Long = Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toEpochDay()
+
+private fun Alarm.timeOn(day: Long, zone: ZoneId): Long =
+    ZonedDateTime.of(LocalDate.ofEpochDay(day), LocalTime.of(hour, minute), zone).toInstant().toEpochMilli()
