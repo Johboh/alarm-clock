@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.container
+import dev.johboh.alarmclock.other.OtherAlarm
 import dev.johboh.alarmclock.system.SystemStatus
 import dev.johboh.alarmclock.ui.untilText
 import kotlinx.coroutines.delay
@@ -25,6 +26,10 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     val hass = container.hassSettings.config
     val hassStatus = container.hassSettings.status
     val ringing = container.settings.ringing
+    val others = container.others.alarms
+
+    /** Those that Home Assistant is to know about. */
+    val otherApps = container.settings.otherApps
 
     /** Changes with the minute. */
     val now = flow {
@@ -46,7 +51,7 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val next = container.alarms.setEnabled(alarm.id, on)?.nextAt
             container.notifications.clearSnoozed(alarm.id)
-            if (next != null) Toast.makeText(app, "This alarm rings ${untilText(next - System.currentTimeMillis())}", Toast.LENGTH_SHORT).show()
+            if (next != null) toast("This alarm rings ${untilText(next - System.currentTimeMillis())}")
         }
     }
 
@@ -57,6 +62,22 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun unskip(alarm: Alarm, at: Long) {
         viewModelScope.launch { container.alarms.unskip(alarm.id, at) }
     }
+
+    fun nameOf(alarm: OtherAlarm) = container.otherApps.name(alarm.app)
+
+    fun iconOf(alarm: OtherAlarm) = container.otherApps.icon(alarm.app)
+
+    fun setOtherForHass(alarm: OtherAlarm, on: Boolean) {
+        viewModelScope.launch { container.setOtherForHass(alarm.app, on) }
+        val of = if (alarm.app == OtherAlarm.UNNAMED) "apps without a name" else nameOf(alarm)
+        toast(if (on) "Home Assistant will know about the alarms from $of" else "Home Assistant won't know about the alarms from $of")
+    }
+
+    fun open(alarm: OtherAlarm) {
+        if (!container.otherApps.open(alarm)) toast("This alarm can't be opened from here")
+    }
+
+    private fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
 
     /** [ids] is the whole list, as it is to be. */
     fun reorder(ids: List<Long>) {

@@ -25,6 +25,68 @@
          allow it ("Install unknown apps"). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The apps that Android names to this one, or it only says when their alarms ring and not whose they are
+         (Android 13 and later). -->
+    <queries>
+        <!-- Every app that has an icon among the apps, and every one that can set or show alarms. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+
+        <!-- The clocks that come with phones, for those that are neither. -->
+        <package android:name="com.android.deskclock" /> <!-- Android itself, Xiaomi, and others -->
+        <package android:name="com.android.alarmclock" /> <!-- older ones -->
+        <package android:name="com.google.android.deskclock" />
+        <package android:name="com.asus.deskclock" />
+        <package android:name="com.hihonor.deskclock" />
+        <package android:name="com.htc.android.worldclock" />
+        <package android:name="com.huawei.deskclock" />
+        <package android:name="com.lenovo.deskclock" />
+        <package android:name="com.zui.deskclock" /> <!-- Lenovo -->
+        <package android:name="com.lge.clock" />
+        <package android:name="com.miui.clock" />
+        <package android:name="com.motorola.blur.alarmclock" />
+        <package android:name="com.motorola.timeweatherwidget" />
+        <package android:name="cn.nubia.deskclock.preset" />
+        <package android:name="com.oneplus.deskclock" />
+        <package android:name="com.coloros.alarmclock" /> <!-- Oppo, realme and newer OnePlus -->
+        <package android:name="com.coloros.deskclock" />
+        <package android:name="com.oplus.alarmclock" />
+        <package android:name="com.oppo.alarmclock" />
+        <package android:name="com.onyx.clock" />
+        <package android:name="com.sec.android.app.clockpackage" /> <!-- Samsung -->
+        <package android:name="com.sonyericsson.alarm" />
+        <package android:name="com.sonyericsson.organizer" /> <!-- Sony -->
+        <package android:name="com.transsion.deskclock" /> <!-- Tecno, Infinix and itel -->
+        <package android:name="com.android.BBKClock" /> <!-- vivo -->
+        <package android:name="com.zte.deskclock" />
+        <package android:name="zte.com.cn.alarmclock" />
+
+        <!-- Not clocks, but they can set alarms like one: bedtimes, routines, reminders. Many have no icon. -->
+        <package android:name="com.google.android.apps.wellbeing" />
+        <package android:name="com.samsung.android.app.reminder" />
+        <package android:name="com.samsung.android.app.routines" />
+        <package android:name="com.samsung.android.modesandroutines" />
+        <package android:name="com.samsung.android.calendar" />
+        <package android:name="com.samsung.android.fmm" />
+        <package android:name="com.samsung.android.forest" />
+        <package android:name="com.samsung.android.wellbeing" />
+        <package android:name="com.coloros.digitalwellbeing" />
+        <package android:name="com.coloros.safekid" />
+        <package android:name="com.huawei.parentcontrol" />
+        <package android:name="com.miui.screenrecorder" />
+        <package android:name="com.oneplus.opzenmode" />
+        <package android:name="com.realme.wellbeing" />
+        <package android:name="org.thoughtcrime.securesms" /> <!-- Signal -->
+    </queries>
+
     <!-- directBootAware: what is needed for an alarm to ring after a restart, before the phone is unlocked. -->
     <application
         android:name=".AlarmClockApp"
@@ -90,6 +152,15 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Another alarm is next, from this app or any other. Other apps set theirs once the phone is unlocked. -->
+        <receiver
+            android:name=".alarm.NextAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
             </intent-filter>
         </receiver>
 

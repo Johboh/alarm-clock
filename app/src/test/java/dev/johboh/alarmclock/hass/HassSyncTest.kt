@@ -1,6 +1,7 @@
 package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.other.OtherAlarm
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.junit4.MockWebServerRule
@@ -23,6 +24,7 @@ class HassSyncTest {
     private val bodies = fake.bodies
     private val store = FakeHassStore()
     private var alarms = listOf(alarm(1_800_000_000))
+    private var others = emptyList<OtherAlarm>()
     private var now = 0L
     private val log = mutableListOf<String>()
     private val sync = HassSync(
@@ -33,6 +35,7 @@ class HassSyncTest {
         now = { now },
         connection = { "Wi-Fi" },
         hint = { "A hint" },
+        others = { others },
     )
 
     private fun alarm(at: Long, entity: String = "") = Alarm(hour = 7, minute = 0, publish = true, entityId = entity, nextAt = at * 1000)
@@ -50,11 +53,39 @@ class HassSyncTest {
 
     private fun failed() = run() as HassResult.Failed
 
-    @Test fun `sends the time like hassalarm does, and checks that it arrived`() {
+    @Test fun `sends the time, and checks that it arrived`() {
         assertEquals(HassResult.Ok, run())
         assertEquals(listOf("""{"entity_id":"$ALL","timestamp":1800000000}"""), bodies)
         assertEquals(mapOf(ALL to HassStatus(1_800_000_000, now)), store.status.value)
         assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `the first alarm counts, also if it is from another app`() {
+        others = listOf(OtherAlarm("clock", 1_700_000_000_000), OtherAlarm("sleep", 1_900_000_000_000))
+        run()
+        assertEquals(1_700_000_000L, home[ALL])
+        others = others.drop(1)
+        run()
+        assertEquals(1_800_000_000L, home[ALL])
+        // With no alarm of this app.
+        alarms = emptyList()
+        run()
+        assertEquals(1_900_000_000L, home[ALL])
+        others = emptyList()
+        run()
+        assertEquals(NO_ALARM, home[ALL])
+    }
+
+    @Test fun `an alarm of another app is only for the sensor in the settings`() {
+        alarms = listOf(alarm(1_800_000_000, OWN))
+        others = listOf(OtherAlarm("clock", 1_700_000_000_000))
+        run()
+        assertEquals(mapOf(ALL to 1_700_000_000L, OWN to 1_800_000_000L), home)
+        assertEquals(PublishState.SENT, publishState(others[0], alarms, store.config.value, store.status.value, others))
+        assertEquals(PublishState.SENT, publishState(alarms[0], alarms, store.config.value, store.status.value, others))
+        alarms = listOf(alarm(1_800_000_000))
+        assertEquals(PublishState.LATER, publishState(alarms[0], alarms, store.config.value, store.status.value, others))
+        assertEquals(emptyList<String>(), publishErrors(alarms, store.config.value, store.status.value, others))
     }
 
     @Test fun `the same time is not sent twice, except as a test`() {

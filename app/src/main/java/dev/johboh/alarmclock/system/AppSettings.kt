@@ -68,6 +68,16 @@ class AppSettings(context: Context) {
         _updateCheck.value = on
     }
 
+    private val _otherApps = MutableStateFlow(prefs.getStringSet(KEY_OTHER_APPS, null).orEmpty().toSet())
+
+    /** The other apps whose alarms Home Assistant is to know about, by package. See OtherAlarms. */
+    val otherApps: StateFlow<Set<String>> = _otherApps.asStateFlow()
+
+    fun setOtherApps(apps: Set<String>) {
+        prefs.edit { putStringSet(KEY_OTHER_APPS, apps) }
+        _otherApps.value = apps
+    }
+
     private val _darkMode = MutableStateFlow(
         DarkMode.entries.firstOrNull { it.name == prefs.getString(KEY_DARK_MODE, null) } ?: DarkMode.AS_PHONE,
     )
@@ -125,6 +135,7 @@ class AppSettings(context: Context) {
         const val KEY_VIBRATE = "vibrate"
         const val KEY_ON_LOCK_SCREEN = "on_lock_screen"
         const val KEY_UPDATE_CHECK = "update_check"
+        const val KEY_OTHER_APPS = "other_apps_for_hass"
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
         const val KEY_RINGING = "ringing"

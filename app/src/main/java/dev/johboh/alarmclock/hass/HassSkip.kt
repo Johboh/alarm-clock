@@ -8,6 +8,7 @@ import dev.johboh.alarmclock.log.LogLevel
 import dev.johboh.alarmclock.log.Logger
 import dev.johboh.alarmclock.log.logTime
 import dev.johboh.alarmclock.log.logTimeExact
+import dev.johboh.alarmclock.other.OtherAlarm
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.ZonedDateTime
@@ -72,6 +73,8 @@ class HassSkip(
     private val cancelSnooze: suspend (Alarm) -> Unit,
     private val log: Logger = Logger.NONE,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
+    /** The alarms of other apps that Home Assistant knows about. They can't be skipped, but the log can say so. */
+    private val others: () -> List<OtherAlarm> = { emptyList() },
 ) {
     private val mutex = Mutex()
     private var askedAt = 0L
@@ -91,7 +94,7 @@ class HassSkip(
             return HassResult.Failed(message, retry = false)
         }
         val next = published.filter { alarm -> alarm.enabled && alarm.ringsAt.let { it != null && it > nowMs() } }.minByOrNull { it.ringsAt!! }
-        if (!test && next == null) return HassResult.Ok
+        if (!test && next == null && others().isEmpty()) return HassResult.Ok
 
         // Several things can ask for this at the same moment. Just before an alarm every try counts.
         val soon = next != null && next.ringsAt!! - nowMs() <= SKIP_CHECKS_MS.max() + 60_000
@@ -118,7 +121,10 @@ class HassSkip(
             SkipDecision.Unset -> line(LogLevel.INFO, "$entity: nothing to skip$rings", soon)
             SkipDecision.Handled -> line(LogLevel.INFO, "$entity: still has $time, which was handled before$rings", soon)
             SkipDecision.Past -> line(LogLevel.INFO, "$entity: has $time, which has passed$rings", soon)
-            SkipDecision.NoMatch -> line(LogLevel.WARN, "$entity: has $time, but no alarm for Home Assistant rings then. Nothing is skipped$rings", soon)
+            SkipDecision.NoMatch -> {
+                val why = if (others().any { it.at / 60_000 == seconds!! / 60 }) "that is an alarm of another app, which only that app can skip" else "no alarm for Home Assistant rings then"
+                line(LogLevel.WARN, "$entity: has $time, but $why. Nothing is skipped$rings", soon)
+            }
             SkipDecision.SkippedAlready -> {
                 line(LogLevel.INFO, "$entity: has $time, which is skipped already", always = true)
                 setHandled(seconds!!)

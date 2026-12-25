@@ -44,8 +44,7 @@ sealed interface HassResult {
 data class Reading(val time: Long?, val result: HassResult)
 
 /**
- * Sets a date and time helper in Home Assistant, in the same way as the hassalarm app: with the service
- * input_datetime.set_datetime.
+ * Sets a date and time helper in Home Assistant, with the service input_datetime.set_datetime.
  */
 class HassClient(
     private val client: OkHttpClient = OkHttpClient.Builder()

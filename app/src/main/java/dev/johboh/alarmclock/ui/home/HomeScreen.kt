@@ -65,6 +65,7 @@ import dev.johboh.alarmclock.hass.PublishState
 import dev.johboh.alarmclock.hass.publishErrors
 import dev.johboh.alarmclock.hass.publishState
 import dev.johboh.alarmclock.hass.whileRinging
+import dev.johboh.alarmclock.other.of
 import dev.johboh.alarmclock.system.LocalNetwork
 import dev.johboh.alarmclock.system.SystemStatus
 import dev.johboh.alarmclock.ui.HassHouse
@@ -89,6 +90,8 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
     val hass by viewModel.hass.collectAsStateWithLifecycle()
     val hassStatus by viewModel.hassStatus.collectAsStateWithLifecycle()
     val ringing by viewModel.ringing.collectAsStateWithLifecycle()
+    val others by viewModel.others.collectAsStateWithLifecycle()
+    val otherApps by viewModel.otherApps.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshStatus()
@@ -126,6 +129,8 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
             if (target >= 0 && ids.remove(from.key)) order = ids.apply { add(target, from.key as Long) }
         }
         val forHass = list.map { it.whileRinging(ringing) }
+        val othersForHass = others.of(otherApps)
+        val usesHass = list.any { it.publish } || othersForHass.isNotEmpty()
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -135,12 +140,12 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
             item(key = "next") { Next(list, now) }
             status?.let { status ->
                 item(key = "warnings") {
-                    Warnings(status, hass.takeIf { list.any { alarm -> alarm.publish } }, onChanged = viewModel::refreshStatus)
+                    Warnings(status, hass.takeIf { usesHass }, onChanged = viewModel::refreshStatus)
                 }
             }
-            if (list.any { it.publish }) item(key = "hass") {
-                HassWarning(hass, publishErrors(forHass, hass, hassStatus), onOpenHass)
-            }
+            val errors = publishErrors(forHass, hass, hassStatus, othersForHass)
+            // An empty one would take up space.
+            if (usesHass && (!hass.complete || errors.isNotEmpty())) item(key = "hass") { HassWarning(hass, errors, onOpenHass) }
             items(list, key = { it.id }) { alarm ->
                 fun move(by: Int): Boolean {
                     val ids = list.map { it.id }
@@ -162,7 +167,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                         dragging = dragging,
                         alarm = alarm,
                         now = now,
-                        hass = publishState(alarm.whileRinging(ringing), forHass, hass, hassStatus),
+                        hass = publishState(alarm.whileRinging(ringing), forHass, hass, hassStatus, othersForHass),
                         onClick = { onEdit(alarm.id) },
                         onEnabledChange = { viewModel.setEnabled(alarm, it) },
                         onCancelSnooze = { viewModel.cancelSnooze(alarm) },
@@ -171,6 +176,20 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                         onOpenLog = { onOpenLog(alarm.id) },
                     )
                 }
+            }
+            // One that rings now is still among them for a moment.
+            val coming = others.filter { it.at > now }
+            if (coming.isNotEmpty()) item(key = "others") { OthersTitle() }
+            items(coming, key = { "other ${it.app}" }) { alarm ->
+                OtherAlarmCard(
+                    alarm = alarm,
+                    name = remember(alarm.app) { viewModel.nameOf(alarm) },
+                    icon = remember(alarm.app) { viewModel.iconOf(alarm) },
+                    now = now,
+                    hass = if (alarm in othersForHass) publishState(alarm, forHass, hass, hassStatus, othersForHass) else null,
+                    onClick = { viewModel.open(alarm) },
+                    onHassChange = { viewModel.setOtherForHass(alarm, it) },
+                )
             }
         }
     }

@@ -3,6 +3,7 @@ package dev.johboh.alarmclock.hass
 import android.content.Context
 import androidx.core.content.edit
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.other.OtherAlarm
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,8 +76,8 @@ data class HassStatus(
 )
 
 /**
- * What is sent when no alarm is on: one second into 1970. An input_datetime can't be empty, and this is what
- * the hassalarm app sends too, so the same automations work with both.
+ * What is sent when no alarm is on: one second into 1970. An input_datetime can't be empty, and at 0 it would look
+ * as if it was never set.
  */
 const val NO_ALARM = 1L
 
@@ -95,13 +96,13 @@ fun Alarm.whileRinging(ringing: Alarm?): Alarm =
 
 /**
  * The time each helper should have, in epoch seconds: that of the first of its alarms. Those in [known] that
- * no alarm uses any more are to have none, or they would keep a time at which nothing rings.
+ * no alarm uses any more are to have none, or they would keep a time at which nothing rings. [others] are the alarms
+ * of other apps that Home Assistant is to know about: they are for the helper in the settings.
  */
-fun timesToPublish(alarms: List<Alarm>, config: HassConfig, known: Set<String> = emptySet()): Map<String, Long> {
-    val published = alarms.filter { it.publish }.groupBy { it.publishedTo(config)!! }
-    return (published.keys + known).associateWith { entity ->
-        published[entity].orEmpty().mapNotNull { it.publishedTime }.minOrNull()?.div(1000) ?: NO_ALARM
-    }
+fun timesToPublish(alarms: List<Alarm>, config: HassConfig, known: Set<String> = emptySet(), others: List<OtherAlarm> = emptyList()): Map<String, Long> {
+    val published = alarms.filter { it.publish }.map { it.publishedTo(config)!! to it.publishedTime } + others.map { config.entityId to it.at }
+    val times = published.groupBy({ it.first }, { it.second })
+    return (times.keys + known).associateWith { entity -> times[entity].orEmpty().filterNotNull().minOrNull()?.div(1000) ?: NO_ALARM }
 }
 
 /** What to tell the user about one alarm and Home Assistant. */
@@ -128,20 +129,46 @@ fun publishState(
     alarms: List<Alarm>,
     config: HassConfig,
     status: Map<String, HassStatus>,
+    others: List<OtherAlarm> = emptyList(),
 ): PublishState? {
     val entity = alarm.publishedTo(config) ?: return null
-    val time = alarm.publishedTime?.div(1000) ?: return PublishState.OFF
+    return publishState(alarm.publishedTime ?: return PublishState.OFF, entity, alarms, config, status, others)
+}
+
+/** The same for an alarm of another app, which is one of [others]. */
+fun publishState(
+    alarm: OtherAlarm,
+    alarms: List<Alarm>,
+    config: HassConfig,
+    status: Map<String, HassStatus>,
+    others: List<OtherAlarm>,
+): PublishState = publishState(alarm.at, config.entityId, alarms, config, status, others)
+
+private fun publishState(
+    at: Long,
+    entity: String,
+    alarms: List<Alarm>,
+    config: HassConfig,
+    status: Map<String, HassStatus>,
+    others: List<OtherAlarm>,
+): PublishState {
+    val time = at / 1000
     return when {
         !config.complete || status[entity]?.error != null -> PublishState.FAILED
-        time != timesToPublish(alarms, config)[entity] -> PublishState.LATER
+        time != timesToPublish(alarms, config, others = others)[entity] -> PublishState.LATER
         time == status[entity]?.sent -> PublishState.SENT
         else -> PublishState.NOT_YET
     }
 }
 
 /** What went wrong with helpers that don't have the time they should have. */
-fun publishErrors(alarms: List<Alarm>, config: HassConfig, status: Map<String, HassStatus>): List<String> {
-    val times = timesToPublish(alarms, config)
+fun publishErrors(
+    alarms: List<Alarm>,
+    config: HassConfig,
+    status: Map<String, HassStatus>,
+    others: List<OtherAlarm> = emptyList(),
+): List<String> {
+    val times = timesToPublish(alarms, config, others = others)
     return status.filter { (entity, has) -> has.sent != (times[entity] ?: NO_ALARM) }.mapNotNull { it.value.error }.distinct()
 }
 

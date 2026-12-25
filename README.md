@@ -89,6 +89,8 @@ Tap the house to see the sensor, what it has, and the [log](#log) of the contact
 An alarm can have a sensor of its own, for example `input_datetime.gym`. The others share the one in the settings,
 which has the first of their times.
 
+The alarms of [other apps](#alarms-from-other-apps) can be told to Home Assistant too.
+
 ### What the sensor has
 
 - The time at which an alarm rings next, as soon as you save it or turn it on.
@@ -242,10 +244,27 @@ automation:
   Assistant, it is set as soon as there is.
 - It is optional too: leave the field empty, or don't make the helper.
 
-### Together with hassalarm
+### Alarms from other apps
 
-[hassalarm](https://github.com/Johboh/hassalarm) sends the next alarm of the whole phone, whichever app it is from,
-and so also the alarms of this app. If you use both, give them different sensors.
+Below your own alarms, the list shows the alarms that other apps have set, such as the clock that came with the phone
+or a sleep tracker. Tap the house of one if Home Assistant should know about it. The sensor in the settings then has
+whichever rings first: an alarm of yours that is for Home Assistant, or one from that app.
+
+<img src="docs/other-apps.png" width="250" alt="Below the own alarms, an alarm of another app with a green house">
+
+- The house is for the app and not for the single alarm, because Android doesn't tell them apart. It starts off for
+  every app, and the choice is remembered for all later alarms from that app.
+- Android only shows one alarm to other apps: the next one on the phone. An alarm that comes after it is hidden, also
+  when the next one is from this app. So the app remembers the last alarm it saw from each app, until its time has
+  passed or it is clear that it is gone. While it is hidden it says **may have changed**, as nobody can know.
+- An alarm that was never the next one can't be in the list. Android shows it as soon as those before it have rung or
+  are turned off, and so before it rings.
+- When such an alarm rings, the sensor keeps its time for 10 seconds more, as for your own.
+- Tap the alarm to open the app it is from. It can't be changed, turned off or skipped from here, and not by Home
+  Assistant either: a skip sensor with its time does nothing, and the log says so.
+- Some apps that aren't clocks set alarms too, for example for a bedtime or a reminder. Leave their house off.
+- **Another app** is one that Android doesn't name. If you see it, please
+  [tell which app it is](https://github.com/Johboh/alarm-clock/issues), so that it can be added.
 
 ## Always on time
 

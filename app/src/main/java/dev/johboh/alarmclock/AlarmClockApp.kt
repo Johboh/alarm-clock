@@ -22,6 +22,11 @@ import dev.johboh.alarmclock.hass.whileRinging
 import dev.johboh.alarmclock.log.EventLog
 import dev.johboh.alarmclock.log.LogDatabase
 import dev.johboh.alarmclock.log.error
+import dev.johboh.alarmclock.other.OtherAlarm
+import dev.johboh.alarmclock.other.OtherAlarms
+import dev.johboh.alarmclock.other.OtherApps
+import dev.johboh.alarmclock.other.OtherPrefs
+import dev.johboh.alarmclock.other.of
 import dev.johboh.alarmclock.ring.RingService
 import dev.johboh.alarmclock.ring.SoundStore
 import dev.johboh.alarmclock.system.AppSettings
@@ -72,6 +77,9 @@ class AppContainer(private val context: Context) : AlarmEvents {
     private val scheduler = AndroidAlarmScheduler(context, log.alarms)
     val alarms = Alarms(AppDatabase.build(earlyContext).alarmDao(), scheduler, events = this, log.alarms)
 
+    val otherApps = OtherApps(context)
+    val others = OtherAlarms(OtherPrefs(earlyContext), otherApps::nextAlarm, context.packageName, otherApps::bootCount, otherApps::name, log.alarms)
+
     // Below: only once the phone is unlocked, except to note a skip in hassSkipped.
 
     val hassSettings by lazy { HassSettings(context) }
@@ -84,6 +92,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
             log.hass,
             connection = { LocalNetwork.connection(context) },
             hint = { LocalNetwork.failureHint(context, it.url.toString()) },
+            others = ::othersForHass,
         )
     }
     val hassSkip by lazy {
@@ -96,6 +105,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
             skip = ::skipForHass,
             cancelSnooze = ::cancelSnoozeForHass,
             log.hass,
+            others = ::othersForHass,
         )
     }
 
@@ -190,6 +200,22 @@ class AppContainer(private val context: Context) : AlarmEvents {
         restored.delete()
     }
 
+    /** Android has another next alarm. Only of interest here if it has to do with another app. */
+    suspend fun nextAlarmChanged() {
+        if (!others.look()) return
+        refresh()
+        if (unlocked) syncHass()
+    }
+
+    /** From now on Home Assistant is to know about the alarms of [app], or not any more. */
+    suspend fun setOtherForHass(app: String, on: Boolean) {
+        settings.setOtherApps(if (on) settings.otherApps.value + app else settings.otherApps.value - app)
+        log.hass.info("${otherApps.name(app)}: Home Assistant is ${if (on) "" else "not "}told about its alarms from now on")
+        changed(byUser = true)
+    }
+
+    private fun othersForHass(): List<OtherAlarm> = others.alarms.value.of(settings.otherApps.value)
+
     override suspend fun changed(byUser: Boolean) {
         // Home Assistant is to have what the user has just set, and not to wait for an alarm that rang.
         if (byUser) settings.lastRangAt = 0
@@ -232,11 +258,13 @@ class AppContainer(private val context: Context) : AlarmEvents {
     private suspend fun refresh() {
         // Whatever is wrong with this, the alarms go on.
         try {
+            // Before the phone is unlocked the other apps haven't set their alarms.
+            if (unlocked) others.look()
             val all = alarms.all()
             val now = System.currentTimeMillis()
             notifications.showUpcoming(upcoming(all, now))
             val askToSkip = unlocked && hassSettings.config.value.let { it.complete && it.skipEntityId.isNotEmpty() }
-            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt, askToSkip))
+            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt, askToSkip, others.checks(settings.otherApps.value)))
             HassWorker.start(context)
         } catch (e: CancellationException) {
             throw e

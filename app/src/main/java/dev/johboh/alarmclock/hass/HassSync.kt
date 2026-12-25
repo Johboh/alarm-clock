@@ -17,6 +17,7 @@ import dev.johboh.alarmclock.container
 import dev.johboh.alarmclock.log.Logger
 import dev.johboh.alarmclock.log.logDuration
 import dev.johboh.alarmclock.log.logTime
+import dev.johboh.alarmclock.other.OtherAlarm
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
@@ -28,6 +29,8 @@ class HassSync(
     private val client: HassClient,
     private val log: Logger = Logger.NONE,
     private val now: () -> Long = System::currentTimeMillis,
+    /** The alarms of other apps that Home Assistant is to know about. */
+    private val others: () -> List<OtherAlarm> = { emptyList() },
     /** What the phone is connected with, for the log. */
     private val connection: () -> String = { "" },
     /** Something to add to a failure to connect, such as a missing permission. */
@@ -52,8 +55,9 @@ class HassSync(
         // A helper that has no time any more, and that no alarm uses, is of no interest.
         val known = store.status.value.filterValues { it.sent != null && it.sent != NO_ALARM }.keys
         val alarms = alarms()
-        val used = alarms.mapNotNull { it.publishedTo(config) }.toSet()
-        val times = timesToPublish(alarms, config, if (test) known + config.entityId else known)
+        val others = others()
+        val used = alarms.mapNotNull { it.publishedTo(config) }.toSet() + if (others.isEmpty()) emptySet() else setOf(config.entityId)
+        val times = timesToPublish(alarms, config, if (test) known + config.entityId else known, others)
         // Forgets the errors of helpers that are gone.
         store.setStatus(store.status.value.filterKeys { it in times })
 
@@ -149,6 +153,7 @@ class HassSync(
 class HassWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = applicationContext.container
+        container.others.look()
         val result = container.hass.sync()
         val skipped = container.hassSkipped.send()
         container.hassSkip.check()

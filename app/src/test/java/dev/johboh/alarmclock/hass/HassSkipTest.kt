@@ -6,6 +6,7 @@ import dev.johboh.alarmclock.alarm.Days
 import dev.johboh.alarmclock.alarm.FakeScheduler
 import dev.johboh.alarmclock.alarm.FakeStore
 import dev.johboh.alarmclock.alarm.NoEvents
+import dev.johboh.alarmclock.other.OtherAlarm
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -31,6 +32,7 @@ class HassSkipTest {
     private val zone = ZoneId.of("Europe/Stockholm")
     private var now = at("2026-12-26T06:20:00") // a Saturday
     private val log = mutableListOf<String>()
+    private var others = emptyList<OtherAlarm>()
 
     // The alarms as they are in the app, with only the database and Android made up.
     private val rows = FakeStore()
@@ -56,6 +58,7 @@ class HassSkipTest {
         { alarms.cancelSnooze(it.id) },
         { level, message, _ -> log += "$level $message" },
         { now },
+        { others },
     )
 
     private fun at(text: String): ZonedDateTime = LocalDateTime.parse(text).atZone(zone)
@@ -110,6 +113,15 @@ class HassSkipTest {
         now = at("2026-12-27T06:58:00")
         check()
         assertEquals(ms("2026-12-27T07:00:00"), next(id))
+    }
+
+    @Test fun `an alarm of another app can't be skipped, and the log says why`() {
+        others = listOf(OtherAlarm("clock", ms("2026-12-26T06:30:00")))
+        has("2026-12-26 06:30:00")
+        check()
+        assertEquals("WARN $SKIP: has Sat 26 Dec 06:30:00, but that is an alarm of another app, which only that app can skip. Nothing is skipped", log.last())
+        val id = add(7, 0)
+        assertEquals(ms("2026-12-26T07:00:00"), next(id))
     }
 
     @Test fun `the time of the next day is another request`() {

@@ -63,6 +63,13 @@ class SystemReceiver : BroadcastReceiver() {
     }
 }
 
+/** Another alarm is the next one of the phone, from this app or any other. */
+class NextAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED) work(context) { nextAlarmChanged() }
+    }
+}
+
 private val RESTARTS = listOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
 
 /** Runs [block] outside the main thread, with the phone kept awake until it is done. */
