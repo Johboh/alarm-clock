@@ -1,10 +1,15 @@
 package dev.johboh.alarmclock.ui
 
+import android.app.UiModeManager
 import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,6 +20,7 @@ import androidx.navigation.toRoute
 import dev.johboh.alarmclock.container
 import dev.johboh.alarmclock.ring.RingActivity
 import dev.johboh.alarmclock.ring.RingService
+import dev.johboh.alarmclock.system.DarkMode
 import dev.johboh.alarmclock.ui.edit.EditScreen
 import dev.johboh.alarmclock.ui.home.HomeScreen
 import dev.johboh.alarmclock.ui.settings.HassScreen
@@ -47,7 +53,19 @@ class MainActivity : ComponentActivity() {
             container.appScope.launch { container.sounds.clean(container.alarms.all()) }
         }
         setContent {
-            AlarmClockTheme {
+            val darkMode by container.settings.darkMode.collectAsStateWithLifecycle()
+            val dark = when (darkMode) {
+                DarkMode.AS_PHONE -> isSystemInDarkTheme()
+                DarkMode.ON -> true
+                DarkMode.OFF -> false
+            }
+            // The clock and the icons of the phone's own bars have to be readable on it.
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            LaunchedEffect(darkMode) { tellAndroid(darkMode) }
+            AlarmClockTheme(dark) {
                 val nav = rememberNavController()
                 NavHost(nav, startDestination = HomeRoute) {
                     composable<HomeRoute> {
@@ -79,6 +97,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** For the empty window that Android 12 and later show while the app starts. Android remembers it. */
+    private fun tellAndroid(mode: DarkMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (mode) {
+                DarkMode.AS_PHONE -> UiModeManager.MODE_NIGHT_AUTO
+                DarkMode.ON -> UiModeManager.MODE_NIGHT_YES
+                DarkMode.OFF -> UiModeManager.MODE_NIGHT_NO
+            },
+        )
     }
 
     override fun onStart() {

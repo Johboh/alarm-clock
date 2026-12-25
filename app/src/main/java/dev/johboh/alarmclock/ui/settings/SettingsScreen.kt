@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johboh.alarmclock.AppContainer
+import dev.johboh.alarmclock.system.DarkMode
 import dev.johboh.alarmclock.ui.SectionTitle
 import dev.johboh.alarmclock.ui.SwitchRow
 import dev.johboh.alarmclock.ui.update.VersionSetting
@@ -43,6 +44,7 @@ import dev.johboh.alarmclock.ui.update.VersionSetting
 fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onBack: () -> Unit) {
     val ring by container.settings.ring.collectAsStateWithLifecycle()
     val updateCheck by container.settings.updateCheck.collectAsStateWithLifecycle()
+    val darkMode by container.settings.darkMode.collectAsStateWithLifecycle()
     val hass by container.hassSettings.config.collectAsStateWithLifecycle()
     val hassStatus by container.hassSettings.status.collectAsStateWithLifecycle()
 
@@ -60,10 +62,10 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onBack: () -
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         ) {
             SectionTitle("All alarms")
-            MinutesRow("Snooze for", ring.snoozeMinutes, listOf(1, 5, 10, 15, 20, 30)) {
+            ChoiceRow("Snooze for", ring.snoozeMinutes, listOf(1, 5, 10, 15, 20, 30), ::minutesText) {
                 container.settings.setRing(ring.copy(snoozeMinutes = it))
             }
-            MinutesRow("Stop an unanswered alarm after", ring.silenceAfterMinutes, listOf(1, 5, 10, 20, 30, 60)) {
+            ChoiceRow("Stop an unanswered alarm after", ring.silenceAfterMinutes, listOf(1, 5, 10, 20, 30, 60), ::minutesText) {
                 container.settings.setRing(ring.copy(silenceAfterMinutes = it))
             }
             SwitchRow(
@@ -91,6 +93,7 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onBack: () -
             )
 
             SectionTitle("App")
+            ChoiceRow("Dark mode", darkMode, DarkMode.entries, ::darkModeText, container.settings::setDarkMode)
             VersionSetting(container.updates)
             SwitchRow("Check for updates when the app opens", updateCheck, container.settings::setUpdateCheck)
         }
@@ -112,19 +115,25 @@ private fun SettingRow(title: String, value: String, icon: ImageVector, onClick:
 }
 
 @Composable
-private fun MinutesRow(title: String, minutes: Int, choices: List<Int>, onChange: (Int) -> Unit) {
+private fun <T> ChoiceRow(title: String, value: T, choices: List<T>, text: (T) -> String, onChange: (T) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        SettingRow(title, minutesText(minutes), Icons.Default.ArrowDropDown) { menu = true }
+        SettingRow(title, text(value), Icons.Default.ArrowDropDown) { menu = true }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             for (choice in choices) {
-                DropdownMenuItem(text = { Text(minutesText(choice)) }, onClick = {
+                DropdownMenuItem(text = { Text(text(choice)) }, onClick = {
                     menu = false
                     onChange(choice)
                 })
             }
         }
     }
+}
+
+private fun darkModeText(mode: DarkMode) = when (mode) {
+    DarkMode.AS_PHONE -> "As the phone"
+    DarkMode.ON -> "On"
+    DarkMode.OFF -> "Off"
 }
 
 private fun minutesText(minutes: Int) = if (minutes == 1) "1 minute" else "$minutes minutes"

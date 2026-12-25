@@ -15,6 +15,9 @@ data class RingSettings(
     val fadeIn: Boolean = true,
 )
 
+/** When the app is dark. The screen of a ringing alarm always is. */
+enum class DarkMode { AS_PHONE, ON, OFF }
+
 /** [context] is the device-protected one: ringing needs these before the phone is unlocked. */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -50,6 +53,16 @@ class AppSettings(context: Context) {
         _updateCheck.value = on
     }
 
+    private val _darkMode = MutableStateFlow(
+        DarkMode.entries.firstOrNull { it.name == prefs.getString(KEY_DARK_MODE, null) } ?: DarkMode.AS_PHONE,
+    )
+    val darkMode: StateFlow<DarkMode> = _darkMode.asStateFlow()
+
+    fun setDarkMode(mode: DarkMode) {
+        prefs.edit { putString(KEY_DARK_MODE, mode.name) }
+        _darkMode.value = mode
+    }
+
     /** When an alarm last started to ring, or 0 if the user has changed an alarm since. */
     var lastRangAt: Long
         get() = prefs.getLong(KEY_LAST_RANG, 0)
@@ -60,6 +73,7 @@ class AppSettings(context: Context) {
         const val KEY_SILENCE = "silence_after_minutes"
         const val KEY_FADE_IN = "fade_in"
         const val KEY_UPDATE_CHECK = "update_check"
+        const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
     }
 }

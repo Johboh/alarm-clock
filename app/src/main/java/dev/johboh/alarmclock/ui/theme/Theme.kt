@@ -1,7 +1,6 @@
 package dev.johboh.alarmclock.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -32,7 +31,7 @@ private val dark = darkColorScheme(
 
 /** The wallpaper's colours from Android 12, the app's own on Android 11. */
 @Composable
-fun AlarmClockTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun AlarmClockTheme(dark: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colors = when {
