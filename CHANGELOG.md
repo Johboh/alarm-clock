@@ -3,7 +3,7 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
-## Unreleased
+## 0.5.0
 
 - You can choose in the settings to get betas: versions with new changes, before they are released
 - When you turn off an alarm in another app, its time goes away at once. The app stays in the list, without an alarm
