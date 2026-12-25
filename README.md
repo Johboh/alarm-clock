@@ -238,3 +238,8 @@ GitHub then runs the tests, builds and signs the APK, and adds it to the release
 The signing key is in the secrets of the GitHub environment `release`, which only tags starting with `v` can use:
 `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. To sign a build on your own computer, put
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in a file `keystore.properties` in this folder; git ignores it.
+
+## Licence
+
+[GNU Affero General Public License 3.0](LICENSE). Parts made by others are listed in
+[THIRD_PARTY.md](THIRD_PARTY.md).
