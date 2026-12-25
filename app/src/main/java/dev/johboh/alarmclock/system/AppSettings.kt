@@ -2,6 +2,7 @@ package dev.johboh.alarmclock.system
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.johboh.alarmclock.hass.SkipReport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,6 +74,14 @@ class AppSettings(context: Context) {
         get() = prefs.getLong(KEY_SKIP_HANDLED, 0).takeIf { it != 0L }
         set(value) = prefs.edit { putLong(KEY_SKIP_HANDLED, value ?: 0) }
 
+    /** What Home Assistant was told about the last skip, or is to be told. See HassSkipped. */
+    var skipReport: SkipReport?
+        get() = prefs.getLong(KEY_SKIPPED, 0).takeIf { it != 0L }?.let { SkipReport(it, prefs.getBoolean(KEY_SKIPPED_SENT, false)) }
+        set(value) = prefs.edit {
+            putLong(KEY_SKIPPED, value?.time ?: 0)
+            putBoolean(KEY_SKIPPED_SENT, value?.sent ?: false)
+        }
+
     /** Up to when it was logged why the app ended, see ProcessExits. */
     var lastExitSeen: Long
         get() = prefs.getLong(KEY_LAST_EXIT, 0)
@@ -86,6 +95,8 @@ class AppSettings(context: Context) {
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
         const val KEY_SKIP_HANDLED = "skip_handled"
+        const val KEY_SKIPPED = "skipped_time"
+        const val KEY_SKIPPED_SENT = "skipped_time_sent"
         const val KEY_LAST_EXIT = "last_exit_seen"
     }
 }

@@ -34,6 +34,12 @@ interface AlarmEvents {
     /** The phone was off (or its clock was moved) when [alarm] should have rung at [at]. */
     fun missed(alarm: Alarm, at: Long)
 
+    /** [alarm] will not ring at [at], because it was skipped, by the user or by Home Assistant. */
+    fun skipped(alarm: Alarm, at: Long)
+
+    /** [alarm] rings at [at] after all: a skip was undone, or it was turned on again. */
+    fun unskipped(alarm: Alarm, at: Long)
+
     /** Something about the alarms changed, perhaps the next one. [byUser]: in the app, and not by the passing of time. */
     suspend fun changed(byUser: Boolean)
 }
@@ -95,7 +101,7 @@ class Alarms(
     suspend fun skip(id: Long, at: Long): Alarm? = change(byUser = true) {
         val now = now()
         val alarm = store.get(id)?.takeIf { it.occurrenceAt(at, now) != null && !it.isSkippedAt(at, now.zone) }
-        when {
+        val skipped = when {
             alarm == null -> null.also { log.warn("Nothing to skip: the alarm doesn't ring at ${logTime(at)} any more") }
             alarm.repeats -> alarm.copy(skippedDays = (alarm.skippedDays + dayOf(at, now.zone)).sorted()).scheduled(now).also {
                 put(it)
@@ -106,6 +112,8 @@ class Alarms(
                 log.info("${it.logName}: skipped, and so off, as it was for once")
             }
         }
+        // The time of the alarm itself: [at] can be some seconds off.
+        skipped?.also { events.skipped(it, alarm!!.occurrenceAt(at, now)!!) }
     }
 
     /** Rings at the skipped time [at] after all. */
@@ -115,6 +123,7 @@ class Alarms(
         alarm?.copy(skippedDays = alarm.skippedDays - dayOf(at, now.zone))?.scheduled(now)?.also {
             put(it)
             log.info("${it.logName}: doesn't skip ${logTime(at)} after all. ${it.rings()}")
+            events.unskipped(it, at)
         }
     }
 
@@ -128,6 +137,8 @@ class Alarms(
         store.get(id)?.copy(enabled = enabled)?.planned()?.also {
             put(it)
             log.info("${it.logName}: turned ${if (enabled) "on. ${it.rings()}" else "off"}")
+            // The only way back for one that rings once and was skipped.
+            it.nextAt?.let { at -> events.unskipped(it, at) }
         }
     }
 
@@ -229,9 +240,8 @@ class Alarms(
 
     /** With the time that follows [now], without the skipped days that are over. */
     private fun Alarm.scheduled(now: ZonedDateTime): Alarm {
-        // Yesterday's can be a minute ago, and the sensor may still have it.
-        val yesterday = now.toLocalDate().toEpochDay() - 1
-        val clean = copy(skippedDays = if (repeats) skippedDays.filter { it >= yesterday } else emptyList())
+        val today = now.toLocalDate().toEpochDay()
+        val clean = copy(skippedDays = if (repeats) skippedDays.filter { it >= today } else emptyList())
         return clean.copy(nextAt = clean.nextOccurrence(now))
     }
 

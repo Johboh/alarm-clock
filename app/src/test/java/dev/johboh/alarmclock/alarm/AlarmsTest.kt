@@ -25,7 +25,7 @@ class AlarmsTest {
     private val alarms = Alarms(
         store,
         scheduler,
-        object : AlarmEvents {
+        object : NoEvents() {
             override fun ring(alarm: Alarm) {
                 rang += alarm.id
             }
@@ -372,14 +372,9 @@ class AlarmsTest {
 
     @Test fun `the log tells what happened, and when`() = runBlocking {
         val log = mutableListOf<String>()
-        val quiet = object : AlarmEvents {
-            override fun ring(alarm: Alarm) = Unit
-            override fun missed(alarm: Alarm, at: Long) = Unit
-            override suspend fun changed(byUser: Boolean) = Unit
-        }
         // The times in the log are those of the phone.
         now = now.withZoneSameLocal(ZoneId.systemDefault())
-        val alarms = Alarms(store, scheduler, quiet, { level, message, _ -> log += "$level $message" }, now = { now })
+        val alarms = Alarms(store, scheduler, NoEvents(), { level, message, _ -> log += "$level $message" }, now = { now })
         val id = alarms.save(Alarm(hour = 6, minute = 45, label = "Work", days = Days.EVERY_DAY, publish = true)).id
         assertEquals("INFO 06:45 Work: added. Every day, for Home Assistant. Rings Fri 25 Dec 06:45", log.last())
         alarms.skip(id, store.get(id)!!.nextAt!!)

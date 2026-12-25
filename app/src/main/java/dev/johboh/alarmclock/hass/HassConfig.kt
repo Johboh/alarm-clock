@@ -3,7 +3,6 @@ package dev.johboh.alarmclock.hass
 import android.content.Context
 import androidx.core.content.edit
 import dev.johboh.alarmclock.alarm.Alarm
-import dev.johboh.alarmclock.alarm.skippedTimes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,7 +10,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.time.ZoneId
 
 data class HassConfig(
     /** As typed, see [url]. */
@@ -20,12 +18,19 @@ data class HassConfig(
     val token: String = "",
     /** The date and time helper for every alarm that has none of its own. */
     val entityId: String = DEFAULT_ENTITY,
-    /** A skipped alarm makes way for the next one at once. Off: only when its time has passed. */
-    val skipAtOnce: Boolean = true,
     /** The date and time helper that Home Assistant sets to the alarm to skip, see [HassSkip]. Empty: there is none. */
     val skipEntityId: String = DEFAULT_SKIP_ENTITY,
+    /** The date and time helper that the app sets to an alarm that is skipped, see [HassSkipped]. Empty: there is none. */
+    val skippedEntityId: String = DEFAULT_SKIPPED_ENTITY,
 ) {
     val complete: Boolean get() = address.isNotBlank() && token.isNotBlank() && isEntity(entityId)
+
+    /** Whether the helpers for skipping are right: none, or one that isn't used for anything else. */
+    val skippingOk: Boolean get() = listOf(skipEntityId, skippedEntityId).filter { it.isNotEmpty() }
+        .let { ids -> ids.all(::isEntity) && ids.distinct().size == ids.size && entityId !in ids }
+
+    /** The helpers that have the time of the next alarm. */
+    fun nextEntities(alarms: List<Alarm>): Set<String> = alarms.mapNotNull { it.publishedTo(this) }.toSet() + entityId
 
     /**
      * The address of Home Assistant, or null if [address] can't be one. Without http:// or https:// it is
@@ -44,6 +49,7 @@ data class HassConfig(
     companion object {
         const val DEFAULT_ENTITY = "input_datetime.next_alarm"
         const val DEFAULT_SKIP_ENTITY = "input_datetime.skip_alarm_at"
+        const val DEFAULT_SKIPPED_ENTITY = "input_datetime.skipped_alarm"
         const val DEFAULT_PORT = 8123
         private const val DOMAIN = "input_datetime."
 
@@ -54,7 +60,6 @@ data class HassConfig(
         }
 
         fun isEntity(id: String): Boolean = Regex("""input_datetime\.[a-z0-9_]+""").matches(id)
-
     }
 }
 
@@ -79,19 +84,16 @@ const val NO_ALARM = 1L
 fun Alarm.publishedTo(config: HassConfig): String? = if (publish) entityId.ifBlank { config.entityId } else null
 
 /** The time to publish for this alarm, in epoch milliseconds: by its time and days, whether it is snoozed or not. */
-fun Alarm.publishedTime(config: HassConfig, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
-    val held = if (config.skipAtOnce) null else skippedTimes(after = now - HassSync.HOLD_MS, zone).firstOrNull()
-    return if (enabled) listOfNotNull(held, nextAt).minOrNull() else null
-}
+private val Alarm.publishedTime: Long? get() = if (enabled) nextAt else null
 
 /**
  * The time each helper should have, in epoch seconds: that of the first of its alarms. Those in [known] that
  * no alarm uses any more are to have none, or they would keep a time at which nothing rings.
  */
-fun timesToPublish(alarms: List<Alarm>, config: HassConfig, now: Long, known: Set<String> = emptySet()): Map<String, Long> {
+fun timesToPublish(alarms: List<Alarm>, config: HassConfig, known: Set<String> = emptySet()): Map<String, Long> {
     val published = alarms.filter { it.publish }.groupBy { it.publishedTo(config)!! }
     return (published.keys + known).associateWith { entity ->
-        published[entity].orEmpty().mapNotNull { it.publishedTime(config, now) }.minOrNull()?.div(1000) ?: NO_ALARM
+        published[entity].orEmpty().mapNotNull { it.publishedTime }.minOrNull()?.div(1000) ?: NO_ALARM
     }
 }
 
@@ -119,21 +121,20 @@ fun publishState(
     alarms: List<Alarm>,
     config: HassConfig,
     status: Map<String, HassStatus>,
-    now: Long,
 ): PublishState? {
     val entity = alarm.publishedTo(config) ?: return null
-    val time = alarm.publishedTime(config, now)?.div(1000) ?: return PublishState.OFF
+    val time = alarm.publishedTime?.div(1000) ?: return PublishState.OFF
     return when {
         !config.complete || status[entity]?.error != null -> PublishState.FAILED
-        time != timesToPublish(alarms, config, now)[entity] -> PublishState.LATER
+        time != timesToPublish(alarms, config)[entity] -> PublishState.LATER
         time == status[entity]?.sent -> PublishState.SENT
         else -> PublishState.NOT_YET
     }
 }
 
 /** What went wrong with helpers that don't have the time they should have. */
-fun publishErrors(alarms: List<Alarm>, config: HassConfig, status: Map<String, HassStatus>, now: Long): List<String> {
-    val times = timesToPublish(alarms, config, now)
+fun publishErrors(alarms: List<Alarm>, config: HassConfig, status: Map<String, HassStatus>): List<String> {
+    val times = timesToPublish(alarms, config)
     return status.filter { (entity, has) -> has.sent != (times[entity] ?: NO_ALARM) }.mapNotNull { it.value.error }.distinct()
 }
 
@@ -156,8 +157,8 @@ class HassSettings(context: Context) : HassStore {
             address = prefs.getString("address", null).orEmpty(),
             token = prefs.getString("token", null).orEmpty(),
             entityId = prefs.getString("entity_id", null) ?: HassConfig.DEFAULT_ENTITY,
-            skipAtOnce = prefs.getBoolean("skip_at_once", true),
             skipEntityId = prefs.getString("skip_entity_id", null) ?: HassConfig.DEFAULT_SKIP_ENTITY,
+            skippedEntityId = prefs.getString("skipped_entity_id", null) ?: HassConfig.DEFAULT_SKIPPED_ENTITY,
         ),
     )
     override val config = _config.asStateFlow()
@@ -173,10 +174,11 @@ class HassSettings(context: Context) : HassStore {
             putString("address", config.address)
             putString("token", config.token)
             putString("entity_id", config.entityId)
-            putBoolean("skip_at_once", config.skipAtOnce)
             putString("skip_entity_id", config.skipEntityId)
-            // Of 0.1.1, which had a button for it.
+            putString("skipped_entity_id", config.skippedEntityId)
+            // Of 0.1.1, which had a button for skipping, and could keep a skipped time in the sensor.
             remove("skip_button")
+            remove("skip_at_once")
         }
         _config.value = config
         // What the old Home Assistant knew says nothing about another one.

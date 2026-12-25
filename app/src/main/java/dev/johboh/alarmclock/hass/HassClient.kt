@@ -55,7 +55,12 @@ class HassClient(
         .build(),
 ) {
     /** Sets [entity] to [time], in epoch seconds, and checks that Home Assistant has it. */
-    suspend fun send(config: HassConfig, entity: String, time: Long): HassResult = contact(config) { base ->
+    suspend fun send(config: HassConfig, entity: String, time: Long): HassResult = send(config, entity, time, noHelper(entity))
+
+    /** The same, but that [entity] isn't there is no failure. */
+    suspend fun sendOptional(config: HassConfig, entity: String, time: Long): HassResult = send(config, entity, time, HassResult.Missing)
+
+    private suspend fun send(config: HassConfig, entity: String, time: Long, missing: HassResult): HassResult = contact(config) { base ->
         val body = buildJsonObject {
             put("entity_id", entity)
             put("timestamp", time)
@@ -65,11 +70,16 @@ class HassClient(
             .post(body.toString().toRequestBody("application/json".toMediaType()))
         val result = call(config, set) { HassResult.Ok }
         // Home Assistant says OK even if there is no such helper.
-        if (result == HassResult.Ok) verify(config, base, entity, time) else result
+        if (result == HassResult.Ok) verify(config, base, entity, time, missing) else result
     }
 
     /** The time that [entity] has, whoever set it. */
-    suspend fun read(config: HassConfig, entity: String, missing: HassResult = noHelper(entity)): Reading {
+    suspend fun read(config: HassConfig, entity: String): Reading = read(config, entity, noHelper(entity))
+
+    /** The same, but that [entity] isn't there is no failure. */
+    suspend fun readOptional(config: HassConfig, entity: String): Reading = read(config, entity, HassResult.Missing)
+
+    private suspend fun read(config: HassConfig, entity: String, missing: HassResult): Reading {
         var time: Long? = null
         val result = contact(config) { base ->
             helper(config, base, entity, missing) {
@@ -79,9 +89,6 @@ class HassClient(
         }
         return Reading(time.takeIf { result == HassResult.Ok }, result)
     }
-
-    /** The time of the alarm to skip. That [entity] isn't there is no failure. */
-    suspend fun toSkip(config: HassConfig, entity: String): Reading = read(config, entity, HassResult.Missing)
 
     private suspend fun contact(config: HassConfig, block: (HttpUrl) -> HassResult): HassResult = withContext(Dispatchers.IO) {
         val base = config.url ?: return@withContext HassResult.Failed("\"${config.address}\" is not an address", retry = false)
@@ -102,9 +109,10 @@ class HassClient(
         else -> e.describe()
     }
 
-    private fun verify(config: HassConfig, base: HttpUrl, entity: String, time: Long): HassResult = helper(config, base, entity, noHelper(entity)) {
-        if (it == time) HassResult.Ok else HassResult.Failed("Home Assistant did not take the new time for $entity", retry = true)
-    }
+    private fun verify(config: HassConfig, base: HttpUrl, entity: String, time: Long, missing: HassResult): HassResult =
+        helper(config, base, entity, missing) {
+            if (it == time) HassResult.Ok else HassResult.Failed("Home Assistant did not take the new time for $entity", retry = true)
+        }
 
     private fun noHelper(entity: String) = HassResult.Failed("Home Assistant has no $entity", retry = false)
 

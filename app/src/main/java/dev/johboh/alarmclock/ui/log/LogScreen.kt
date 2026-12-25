@@ -87,7 +87,7 @@ class LogViewModel(app: Application, alarmId: Long) : AndroidViewModel(app) {
 
     val hass = combine(container.alarms.observeAll(), container.hassSettings.config, container.hassSettings.status) { alarms, config, status ->
         val alarm = alarms.find { it.id == alarmId } ?: return@combine null
-        val state = publishState(alarm, alarms, config, status, System.currentTimeMillis()) ?: return@combine null
+        val state = publishState(alarm, alarms, config, status) ?: return@combine null
         val entity = alarm.publishedTo(config) ?: return@combine null
         HassOfAlarm(alarm, state, entity, status[entity] ?: HassStatus())
     }.stateIn(viewModelScope, whileShown, null)

@@ -135,7 +135,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                 }
             }
             if (list.any { it.publish }) item(key = "hass") {
-                HassWarning(hass, publishErrors(list, hass, hassStatus, now), onOpenHass)
+                HassWarning(hass, publishErrors(list, hass, hassStatus), onOpenHass)
             }
             items(list, key = { it.id }) { alarm ->
                 fun move(by: Int): Boolean {
@@ -158,7 +158,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                         dragging = dragging,
                         alarm = alarm,
                         now = now,
-                        hass = publishState(alarm, list, hass, hassStatus, now),
+                        hass = publishState(alarm, list, hass, hassStatus),
                         onClick = { onEdit(alarm.id) },
                         onEnabledChange = { viewModel.setEnabled(alarm, it) },
                         onCancelSnooze = { viewModel.cancelSnooze(alarm) },

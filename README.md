@@ -41,7 +41,8 @@ the app you have. Android asks once if Alarm Clock may install apps.
 
 In Home Assistant, go to **Settings > Devices & services > Helpers > Create helper > Date and/or time**. Name it
 `Next alarm` and choose **Date and time**. It becomes `input_datetime.next_alarm`, which is what the app uses unless
-you change it.
+you change it. Two more, [to skip an alarm](#skip-an-alarm-from-home-assistant) and
+[to know what was skipped](#know-what-was-skipped), are optional.
 
 Or in `configuration.yaml`:
 
@@ -89,8 +90,8 @@ which has the first of their times.
   the times you set, not when a snooze ends.
 - While an alarm rings, and for 90 seconds from when it started, the time of that alarm. This gives automations that
   look at the clock once a minute the time to see it. If you change an alarm in the meantime, that is sent at once.
-- After you skip an alarm, the one that follows it. With **Skip in the sensor at once** off in the settings, the
-  sensor keeps the skipped time until 90 seconds after it, so automations still run then.
+- Never a skipped alarm: as soon as you skip one, the sensor has the one after it. What was skipped is in
+  [a sensor of its own](#know-what-was-skipped).
 - `1970-01-01 00:00:01` (UTC) when no alarm is on, because a date and time helper can't be empty.
 
 The app looks what the sensor has whenever you open it, around every alarm, and every six hours. If somebody changed
@@ -130,7 +131,7 @@ Home Assistant can skip an alarm, for example because it sees that you are alrea
 time of that alarm in a second date and time helper.
 
 In Home Assistant, make one like the first and name it `Skip alarm at`. It becomes `input_datetime.skip_alarm_at`,
-which is what the app uses unless you change it under **Sensor for skipping**. Or in `configuration.yaml`:
+which is what the app uses unless you change it in the settings. Or in `configuration.yaml`:
 
 ```yaml
 input_datetime:
@@ -181,6 +182,52 @@ How it works:
   rings once is turned off. A notification says so. A snooze goes on.
 - Without the helper, or with the field left empty, everything else works as before.
 
+### Know what was skipped
+
+When an alarm is skipped, in the app or by Home Assistant, `input_datetime.next_alarm` moves on at once. A third
+date and time helper, `input_datetime.skipped_alarm`, then gets the time that was skipped. So Home Assistant can decide
+what a skip means: if you were just up before the alarm, you may still want the lights and the radio, but not if you
+skipped it the evening before.
+
+```yaml
+input_datetime:
+  skipped_alarm:
+    name: Skipped alarm
+    has_date: true
+    has_time: true
+    icon: mdi:alarm-snooze
+```
+
+This turns on the lights at the time of the alarm, also if it was skipped less than two hours before:
+
+```yaml
+automation:
+  - alias: "Lights on, also when I was up before the alarm"
+    triggers:
+      - trigger: time
+        at: input_datetime.next_alarm
+      - trigger: time
+        at: input_datetime.skipped_alarm
+        id: skipped
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.id != 'skipped'
+             or now() - states.input_datetime.skipped_alarm.last_changed < timedelta(hours=2) }}
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.bedroom
+```
+
+- It is only set when an alarm is really skipped, and only for alarms with **Send as next alarm**. Turning an alarm
+  off, changing or deleting it is not a skip.
+- If you tap **Don't skip** for the alarm that it has, or turn on again an alarm that rings once, it goes back to
+  `1970-01-01 00:00:01` (UTC), as for no alarm.
+- The app sets it once and leaves it alone after that, so an automation can clear it. Without contact with Home
+  Assistant, it is set as soon as there is.
+- It is optional too: leave the field empty, or don't make the helper.
+
 ### Together with hassalarm
 
 [hassalarm](https://github.com/Johboh/hassalarm) sends the next alarm of the whole phone, whichever app it is from,
@@ -206,7 +253,7 @@ Android's settings, until you open it again.
 - Alarms: every change and the time that Android was told, when each rang and how late, at which volume, and how it
   ended. Also those that were missed.
 - Home Assistant: every time that was sent or looked up, what went wrong, how long it took, over which network, and
-  what it asked to skip.
+  what was skipped.
 - App: restarts of the phone, updates, a new clock or time zone, why Android ended the app, such as a forced stop, and
   the settings of the phone that are in the way of the alarms.
 

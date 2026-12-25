@@ -80,7 +80,7 @@ class HassSkip(
         val entity = config.skipEntityId
         if (!config.complete || entity.isEmpty()) return HassResult.Ok
         val published = alarms().filter { it.publish }
-        if (entity == config.entityId || published.any { it.publishedTo(config) == entity }) {
+        if (entity in config.nextEntities(published)) {
             // It would skip every alarm that is sent.
             val message = "$entity gets the time of the next alarm. The one for skipping has to be another"
             line(LogLevel.ERROR, message, always = false)
@@ -93,7 +93,7 @@ class HassSkip(
         val soon = next != null && next.nextAt!! - nowMs() <= SKIP_CHECKS_MS.max() + 60_000
         if (!test && nowMs() - askedAt in 0..FRESH_MS && (lastResult !is HassResult.Failed || !soon)) return lastResult
 
-        val (seconds, result) = client.toSkip(config, entity)
+        val (seconds, result) = client.readOptional(config, entity)
         askedAt = nowMs()
         lastResult = result
         val rings = if (soon) ". ${next.logName} rings" else ""

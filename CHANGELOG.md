@@ -3,9 +3,10 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
-## Unreleased
+## 0.2.0
 
 - Home Assistant now skips the alarm at an exact time, never by mistake the one after it. New: a sensor for it, input_datetime.skip_alarm_at, instead of the skip button. Automations that pressed the button have to set that time now, see the README
+- When an alarm is skipped, the sensor always has the next one at once, and a new one, input_datetime.skipped_alarm, has what was skipped: Home Assistant decides what to do about it. This replaces the setting Skip in the sensor at once
 - A log, under Settings: when alarms were set and rang, every contact with Home Assistant, and why the app was stopped
 - The house of an alarm is green when Home Assistant has it as the next alarm, yellow when it has another time, and red without contact. Tap it for the sensor and the log
 - The app looks if Home Assistant still has the right time, and puts it right if not

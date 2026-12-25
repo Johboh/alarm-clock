@@ -85,12 +85,6 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onOpenLog: (
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 onOpenHass,
             )
-            SwitchRow(
-                "Skip in the sensor at once",
-                hass.skipAtOnce,
-                { container.setSkipAtOnce(it) },
-                text = "When you skip an alarm, the sensor gets the next one. Off: it keeps the skipped time until that has passed.",
-            )
 
             SectionTitle("App")
             SettingRow(

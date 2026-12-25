@@ -10,7 +10,7 @@ plugins {
 }
 
 // The one place for the version. A release has a tag with the same number: v0.1.0.
-val appVersion = "0.1.1"
+val appVersion = "0.2.0"
 
 android {
     namespace = "dev.johboh.alarmclock"

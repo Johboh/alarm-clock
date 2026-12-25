@@ -53,7 +53,7 @@ class HassSync(
         val known = store.status.value.filterValues { it.sent != null && it.sent != NO_ALARM }.keys
         val alarms = alarms()
         val used = alarms.mapNotNull { it.publishedTo(config) }.toSet()
-        val times = timesToPublish(alarms, config, now(), if (test) known + config.entityId else known)
+        val times = timesToPublish(alarms, config, if (test) known + config.entityId else known)
         // Forgets the errors of helpers that are gone.
         store.setStatus(store.status.value.filterKeys { it in times })
 
@@ -145,15 +145,17 @@ class HassSync(
     }
 }
 
-/** Runs [HassSkip] and [HassSync] in the background, again and again until Home Assistant has the time. */
+/** Runs [HassSync], [HassSkipped] and [HassSkip] in the background, again and again until Home Assistant has the time. */
 class HassWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = applicationContext.container
         val result = container.hass.sync()
+        val skipped = container.hassSkipped.send()
         container.hassSkip.check()
         container.log.flush()
         // Away from home there is no hurry if Home Assistant has the time: a few tries, in case the network was just not ready.
-        val again = result is HassResult.Failed && result.retry && (result.pending || runAttemptCount < 3)
+        val again = skipped is HassResult.Failed && skipped.retry ||
+            result is HassResult.Failed && result.retry && (result.pending || runAttemptCount < 3)
         return if (again) Result.retry() else Result.success()
     }
 

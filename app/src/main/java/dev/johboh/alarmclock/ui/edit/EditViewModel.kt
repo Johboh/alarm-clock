@@ -38,7 +38,7 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
         val entity = HassConfig.entity(alarm.entityId).takeIf { alarm.publish && it.isNotEmpty() } ?: return null
         return when {
             !HassConfig.isEntity(entity) -> "$entity can't be a sensor: it has to start with input_datetime."
-            entity == hass.value.skipEntityId -> "$entity is the sensor for skipping"
+            entity in listOf(hass.value.skipEntityId, hass.value.skippedEntityId) -> "$entity is a sensor for skipping"
             else -> null
         }
     }

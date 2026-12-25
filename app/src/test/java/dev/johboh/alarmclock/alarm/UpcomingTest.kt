@@ -4,7 +4,6 @@ import dev.johboh.alarmclock.hass.HassSync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.ZoneOffset
 
 class UpcomingTest {
     private val now = 1_000_000_000L
@@ -42,10 +41,5 @@ class UpcomingTest {
 
     @Test fun `it looks again when a time needn't be held any more`() {
         assertEquals(now - minute + HassSync.HOLD_MS, nextCheck(listOf(alarm(300)), now, rangAt = now - minute))
-        // 1_000_000_000 is 12 January 1970, 13:46:40 in UTC: 11 days after the first.
-        val skipping = alarm(300).copy(hour = 13, minute = 50, skippedDays = listOf(11))
-        val skipped = (11 * 24 * 60 + 13 * 60 + 50) * minute
-        assertEquals(skipped + HassSync.HOLD_MS, nextCheck(listOf(skipping), now, rangAt = 0, zone = ZoneOffset.UTC))
-        assertEquals(skipped + HassSync.HOLD_MS, nextCheck(listOf(skipping), skipped + 1_000, rangAt = 0, zone = ZoneOffset.UTC))
     }
 }

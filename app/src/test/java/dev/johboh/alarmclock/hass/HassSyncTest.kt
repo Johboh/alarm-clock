@@ -1,14 +1,8 @@
 package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
-import mockwebserver3.RecordedRequest
 import mockwebserver3.junit4.MockWebServerRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,22 +18,10 @@ class HassSyncTest {
     @get:Rule val serverRule = MockWebServerRule()
     private val server get() = serverRule.server
 
-    /** A Home Assistant with its helpers and their times, that can be told to answer something else. */
-    private val home = mutableMapOf<String, Long?>(ALL to null, OWN to null)
-    private var hasTime = true
-    private var answer: MockResponse? = null
-    private val bodies = mutableListOf<String>()
-
-    private val store = object : HassStore {
-        override val config = MutableStateFlow(HassConfig())
-        override val status = MutableStateFlow(emptyMap<String, HassStatus>())
-        override fun save(config: HassConfig) {
-            this.config.value = config
-        }
-        override fun setStatus(status: Map<String, HassStatus>) {
-            this.status.value = status
-        }
-    }
+    private val fake = FakeHome(ALL, OWN)
+    private val home = fake.times
+    private val bodies = fake.bodies
+    private val store = FakeHassStore()
     private var alarms = listOf(alarm(1_800_000_000))
     private var now = 0L
     private val log = mutableListOf<String>()
@@ -56,29 +38,7 @@ class HassSyncTest {
     private fun alarm(at: Long, entity: String = "") = Alarm(hour = 7, minute = 0, publish = true, entityId = entity, nextAt = at * 1000)
 
     @Before fun start() {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                answer?.let { return it }
-                if (request.headers["Authorization"] != "Bearer secret") return MockResponse(code = 401, body = "401: Unauthorized")
-                val path = request.url.encodedPath
-                val entity = path.removePrefix("/api/states/")
-                return when {
-                    path == "/api/services/input_datetime/set_datetime" -> {
-                        val body = request.body!!.utf8()
-                        bodies += body
-                        val data = Json.parseToJsonElement(body).jsonObject
-                        val id = data["entity_id"]!!.jsonPrimitive.content
-                        if (id in home) home[id] = data["timestamp"]!!.jsonPrimitive.content.toLong()
-                        MockResponse(code = 200, body = "[]")
-                    }
-                    entity in home -> MockResponse(
-                        code = 200,
-                        body = """{"entity_id": "$entity", "state": "x", "attributes": {"has_date": true, "has_time": $hasTime, "timestamp": ${home[entity]}.0}}""",
-                    )
-                    else -> MockResponse(code = 404, body = """{"message": "Entity not found."}""")
-                }
-            }
-        }
+        server.dispatcher = fake
         store.save(HassConfig(server.url("/").toString(), " secret ", ALL))
     }
 
@@ -124,7 +84,7 @@ class HassSyncTest {
     }
 
     @Test fun `a failure at the same moment is not tried again, but still a failure`() {
-        answer = MockResponse(code = 502)
+        fake.answer = MockResponse(code = 502)
         val first = run()
         assertEquals(first, run(atOnce = true))
         assertEquals(1, server.requestCount)
@@ -132,7 +92,7 @@ class HassSyncTest {
         run()
         assertEquals(2, server.requestCount)
         // With other settings it is another matter.
-        store.save(store.config.value.copy(skipAtOnce = false))
+        store.save(store.config.value.copy(skipEntityId = ""))
         run(atOnce = true)
         assertEquals(3, server.requestCount)
     }
@@ -149,7 +109,7 @@ class HassSyncTest {
     @Test fun `without contact it says so, but there is no hurry if Home Assistant had the time`() {
         run()
         val seen = now
-        answer = MockResponse(code = 502)
+        fake.answer = MockResponse(code = 502)
         val result = failed()
         assertTrue(result.retry)
         assertFalse(result.pending)
@@ -158,14 +118,14 @@ class HassSyncTest {
         alarms = listOf(alarm(1_900_000_000))
         assertTrue(failed().pending)
         assertEquals(listOf("WARN", "ERROR"), log.takeLast(2).map { it.substringBefore(' ') })
-        answer = null
+        fake.answer = null
         run()
         assertEquals(null, store.status.value[ALL]?.error)
     }
 
     @Test fun `the token is never in the log`() {
         run()
-        answer = MockResponse(code = 401)
+        fake.answer = MockResponse(code = 401)
         run(test = true)
         store.save(store.config.value.copy(token = "sec\nret"))
         run(test = true)
@@ -245,7 +205,7 @@ class HassSyncTest {
     }
 
     @Test fun `mistakes in the settings are explained, and not tried again`() {
-        hasTime = false
+        fake.hasTime = false
         assertTrue(failed().message.contains("both date and time"))
         store.save(store.config.value.copy(token = "wrong"))
         assertEquals(HassResult.Failed("Home Assistant does not accept the token", retry = false), run())
@@ -254,15 +214,15 @@ class HassSyncTest {
     }
 
     @Test fun `a redirect is not followed, but explained`() {
-        answer = MockResponse.Builder().code(301).setHeader("Location", "https://ha.example.com/api/").build()
+        fake.answer = MockResponse.Builder().code(301).setHeader("Location", "https://ha.example.com/api/").build()
         assertEquals(HassResult.Failed("Home Assistant has moved to https://ha.example.com: use that address", retry = false), run())
         assertEquals(1, server.requestCount)
     }
 
     @Test fun `something else at the address`() {
-        answer = MockResponse(code = 200, body = "<html>Welcome</html>")
+        fake.answer = MockResponse(code = 200, body = "<html>Welcome</html>")
         assertTrue(failed().message.contains("is not from Home Assistant"))
-        answer = MockResponse(code = 200, body = "[]")
+        fake.answer = MockResponse(code = 200, body = "[]")
         assertTrue(failed().message.contains("is not from Home Assistant"))
     }
 
@@ -270,10 +230,10 @@ class HassSyncTest {
         run()
         val seen = now
         alarms = listOf(alarm(1_900_000_000))
-        answer = MockResponse(code = 502)
+        fake.answer = MockResponse(code = 502)
         assertTrue(failed().retry)
         assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready (HTTP 502). A hint"), store.status.value[ALL])
-        answer = null
+        fake.answer = null
         run()
         assertEquals(HassStatus(1_900_000_000, now), store.status.value[ALL])
     }

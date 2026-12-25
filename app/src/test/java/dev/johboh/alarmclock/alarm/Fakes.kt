@@ -32,3 +32,12 @@ class FakeScheduler(val times: MutableMap<Long, Long> = mutableMapOf()) : AlarmS
         times -= id
     }
 }
+
+/** Does nothing about the alarms. */
+open class NoEvents : AlarmEvents {
+    override fun ring(alarm: Alarm) = Unit
+    override fun missed(alarm: Alarm, at: Long) = Unit
+    override fun skipped(alarm: Alarm, at: Long) = Unit
+    override fun unskipped(alarm: Alarm, at: Long) = Unit
+    override suspend fun changed(byUser: Boolean) = Unit
+}

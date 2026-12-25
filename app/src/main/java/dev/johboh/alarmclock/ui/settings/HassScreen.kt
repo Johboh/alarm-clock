@@ -49,6 +49,13 @@ import dev.johboh.alarmclock.system.LocalNetwork
 import dev.johboh.alarmclock.ui.formatDayAndTime
 import kotlinx.coroutines.launch
 
+/** With the names of the sensors, as typed, made into ids. */
+private fun HassConfig.withIds() = copy(
+    entityId = HassConfig.entity(entityId),
+    skipEntityId = HassConfig.entity(skipEntityId),
+    skippedEntityId = HassConfig.entity(skippedEntityId),
+)
+
 class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     private val container = app.container
     private val store = container.hassSettings
@@ -63,6 +70,10 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     var result by mutableStateOf<HassResult?>(null)
         private set
 
+    /** Sensors that Home Assistant doesn't have, and that needn't be there. */
+    var missing by mutableStateOf(emptyList<String>())
+        private set
+
     fun update(change: (HassConfig) -> HassConfig) {
         form = change(form)
         result = null
@@ -71,13 +82,21 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     fun saveAndTest() {
         working = true
         result = null
-        form = form.copy(entityId = HassConfig.entity(form.entityId), skipEntityId = HassConfig.entity(form.skipEntityId))
+        form = form.withIds()
         store.save(form)
         container.log.hass.info(
-            "Settings saved: ${form.url}, ${form.entityId}, " + form.skipEntityId.ifEmpty { "no sensor for skipping" },
+            "Settings saved: ${form.url}, ${form.entityId}, " + form.skipEntityId.ifEmpty { "no sensor for skipping" } + ", " +
+                form.skippedEntityId.ifEmpty { "no sensor for the skipped alarm" },
         )
         viewModelScope.launch {
-            val outcome = container.hass.sync(test = true).let { if (it is HassResult.Failed) it else container.hassSkip.check(test = true) }
+            val sync = container.hass.sync(test = true)
+            val optional = if (sync is HassResult.Failed) {
+                emptyMap()
+            } else {
+                mapOf(form.skipEntityId to container.hassSkip.check(test = true), form.skippedEntityId to container.hassSkipped.send(test = true))
+            }
+            val outcome = (listOf(sync) + optional.values).firstOrNull { it is HassResult.Failed } ?: HassResult.Ok
+            missing = optional.filterValues { it == HassResult.Missing }.keys.toList()
             // The app is to look for a skip before the next alarm.
             container.changed(byUser = true)
             // No contact now: goes on trying in the background.
@@ -88,7 +107,7 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun remove() {
-        form = HassConfig(skipAtOnce = form.skipAtOnce)
+        form = HassConfig()
         store.save(form)
         container.log.hass.info("Settings removed")
         result = null
@@ -126,12 +145,13 @@ fun HassScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "The app sets a date and time sensor to your next alarm. Make the sensor in Home Assistant under Settings, " +
+                "The app sets a date and time sensor to your next alarm. Two more are for skipping. Make them in Home Assistant under Settings, " +
                     "Devices & services, Helpers: \"Date and/or time\", with both date and time.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             val url = form.url
-            val entity = HassConfig.entity(form.entityId)
+            val ids = form.withIds()
+            val entity = ids.entityId
             OutlinedTextField(
                 value = form.address,
                 onValueChange = { value -> viewModel.update { it.copy(address = value) } },
@@ -166,7 +186,7 @@ fun HassScreen(onBack: () -> Unit) {
             OutlinedTextField(
                 value = form.entityId,
                 onValueChange = { value -> viewModel.update { it.copy(entityId = value) } },
-                label = { Text("Sensor") },
+                label = { Text("Sensor: next alarm") },
                 supportingText = {
                     Text(
                         if (HassConfig.isEntity(entity)) {
@@ -181,59 +201,88 @@ fun HassScreen(onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            val skip = HassConfig.entity(form.skipEntityId)
-            val skipOk = skip.isEmpty() || HassConfig.isEntity(skip) && skip != entity
-            OutlinedTextField(
+            OptionalSensor(
+                label = "Sensor: skip alarm at",
                 value = form.skipEntityId,
-                onValueChange = { value -> viewModel.update { it.copy(skipEntityId = value) } },
-                label = { Text("Sensor for skipping (optional)") },
-                placeholder = { Text(HassConfig.DEFAULT_SKIP_ENTITY) },
-                supportingText = {
-                    Text(
-                        when {
-                            skip.isEmpty() -> "Without it Home Assistant can't skip an alarm. For example ${HassConfig.DEFAULT_SKIP_ENTITY}"
-                            skip == entity -> "This can't be the same as the sensor above"
-                            skipOk -> "$skip, also with date and time. Home Assistant sets it to the time of the alarm that is to be skipped. " +
-                                "The app looks there 2 minutes before an alarm, and again just before it."
-                            else -> "A date and time sensor, such as ${HassConfig.DEFAULT_SKIP_ENTITY}"
-                        },
-                    )
-                },
-                isError = !skipOk,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                onChange = { value -> viewModel.update { it.copy(skipEntityId = value) } },
+                example = HassConfig.DEFAULT_SKIP_ENTITY,
+                others = listOf(entity, ids.skippedEntityId),
+                text = "Home Assistant sets it to the time of an alarm to skip that one. The app looks there 2 minutes before an alarm, " +
+                    "and again just before it.",
+                without = "Without it Home Assistant can't skip an alarm.",
+            )
+            OptionalSensor(
+                label = "Sensor: skipped alarm",
+                value = form.skippedEntityId,
+                onChange = { value -> viewModel.update { it.copy(skippedEntityId = value) } },
+                example = HassConfig.DEFAULT_SKIPPED_ENTITY,
+                others = listOf(entity, ids.skipEntityId),
+                text = "The app sets it to the time of an alarm that is skipped, here or by Home Assistant.",
+                without = "Without it Home Assistant isn't told what is skipped.",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = viewModel::saveAndTest,
-                    enabled = form.copy(entityId = entity).complete && skipOk && url != null && !viewModel.working,
+                    enabled = ids.complete && ids.skippingOk && url != null && !viewModel.working,
                 ) {
                     Text(if (viewModel.working) "Sending…" else "Save and send")
                 }
-                if (form != HassConfig(skipAtOnce = form.skipAtOnce)) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove") }
+                if (form != HassConfig()) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove") }
             }
             LaunchedEffect(viewModel.result) { if (viewModel.result != null) scroll.animateScrollTo(scroll.maxValue) }
             when (val result = viewModel.result) {
                 null -> {}
-                HassResult.Ok, HassResult.Missing -> Text(
-                    "Home Assistant has it: " + when (val sent = status[form.entityId]?.sent) {
-                        null, NO_ALARM -> "no alarm."
-                        else -> formatDayAndTime(context, sent * 1000) + "."
-                    } + when {
-                        result == HassResult.Missing -> " It has no ${form.skipEntityId} yet: until then it can't skip an alarm."
-                        form.skipEntityId.isEmpty() -> ""
-                        else -> " It can skip an alarm with ${form.skipEntityId}."
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
                 is HassResult.Failed -> Text(
                     result.message + if (result.retry) ". The app goes on trying." else ".",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
+                else -> Text(
+                    "Home Assistant has it: " + when (val sent = status[form.entityId]?.sent) {
+                        null, NO_ALARM -> "no alarm."
+                        else -> formatDayAndTime(context, sent * 1000) + "."
+                    } + if (viewModel.missing.isEmpty()) "" else " It doesn't have ${viewModel.missing.joinToString(" and ")} yet. The rest works without.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
+}
+
+/** A date and time sensor that can be left out. */
+@Composable
+private fun OptionalSensor(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    example: String,
+    /** The sensors that are used for something else. */
+    others: List<String>,
+    text: String,
+    without: String,
+) {
+    val id = HassConfig.entity(value)
+    val taken = id.isNotEmpty() && id in others
+    val ok = id.isEmpty() || HassConfig.isEntity(id) && !taken
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("$label (optional)") },
+        placeholder = { Text(example) },
+        supportingText = {
+            Text(
+                when {
+                    id.isEmpty() -> "$without For example $example"
+                    taken -> "Every sensor has to be another one"
+                    ok -> "$id. $text"
+                    else -> "A date and time sensor, such as $example"
+                },
+            )
+        },
+        isError = !ok,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

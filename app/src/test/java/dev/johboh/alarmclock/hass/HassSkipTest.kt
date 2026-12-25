@@ -1,12 +1,11 @@
 package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
-import dev.johboh.alarmclock.alarm.AlarmEvents
 import dev.johboh.alarmclock.alarm.Alarms
 import dev.johboh.alarmclock.alarm.Days
 import dev.johboh.alarmclock.alarm.FakeScheduler
 import dev.johboh.alarmclock.alarm.FakeStore
-import kotlinx.coroutines.flow.MutableStateFlow
+import dev.johboh.alarmclock.alarm.NoEvents
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -36,21 +35,9 @@ class HassSkipTest {
     // The alarms as they are in the app, with only the database and Android made up.
     private val rows = FakeStore()
     private val scheduler = FakeScheduler()
-    private val events = object : AlarmEvents {
-        override fun ring(alarm: Alarm) = Unit
-        override fun missed(alarm: Alarm, at: Long) = Unit
-        override suspend fun changed(byUser: Boolean) = Unit
-    }
-    private val alarms = Alarms(rows, scheduler, events, now = { now })
+    private val alarms = Alarms(rows, scheduler, NoEvents(), now = { now })
 
-    private val store = object : HassStore {
-        override val config = MutableStateFlow(HassConfig())
-        override val status = MutableStateFlow(emptyMap<String, HassStatus>())
-        override fun save(config: HassConfig) {
-            this.config.value = config
-        }
-        override fun setStatus(status: Map<String, HassStatus>) = Unit
-    }
+    private val store = FakeHassStore()
 
     /** Kept when the app is started again. */
     private var handled: Long? = null

@@ -15,6 +15,7 @@ import dev.johboh.alarmclock.alarm.upcoming
 import dev.johboh.alarmclock.hass.HassClient
 import dev.johboh.alarmclock.hass.HassSettings
 import dev.johboh.alarmclock.hass.HassSkip
+import dev.johboh.alarmclock.hass.HassSkipped
 import dev.johboh.alarmclock.hass.HassSync
 import dev.johboh.alarmclock.hass.HassWorker
 import dev.johboh.alarmclock.log.EventLog
@@ -70,7 +71,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
     private val scheduler = AndroidAlarmScheduler(context, log.alarms)
     val alarms = Alarms(AppDatabase.build(earlyContext).alarmDao(), scheduler, events = this, log.alarms)
 
-    // Below: only once the phone is unlocked.
+    // Below: only once the phone is unlocked, except to note a skip in hassSkipped.
 
     val hassSettings by lazy { HassSettings(context) }
     private val hassClient by lazy { HassClient() }
@@ -92,6 +93,17 @@ class AppContainer(private val context: Context) : AlarmEvents {
             handled = { settings.skipHandled },
             setHandled = { settings.skipHandled = it },
             skip = ::skipForHass,
+            log.hass,
+        )
+    }
+
+    val hassSkipped by lazy {
+        HassSkipped(
+            alarms::all,
+            config = { hassSettings.config.value },
+            hassClient,
+            report = { settings.skipReport },
+            setReport = { settings.skipReport = it },
             log.hass,
         )
     }
@@ -121,6 +133,10 @@ class AppContainer(private val context: Context) : AlarmEvents {
     }
 
     override fun missed(alarm: Alarm, at: Long) = notifications.showMissed(alarm, at)
+
+    override fun skipped(alarm: Alarm, at: Long) = hassSkipped.skipped(alarm, at)
+
+    override fun unskipped(alarm: Alarm, at: Long) = hassSkipped.unskipped(alarm, at)
 
     /** The app was opened: Android forgets the alarms of an app that was force-stopped, until then. */
     suspend fun opened() {
@@ -188,11 +204,6 @@ class AppContainer(private val context: Context) : AlarmEvents {
         }
     }
 
-    fun setSkipAtOnce(on: Boolean) {
-        hassSettings.save(hassSettings.config.value.copy(skipAtOnce = on))
-        appScope.launch { changed(byUser = true) }
-    }
-
     /** One of those moments has come. */
     suspend fun check() {
         refresh()
@@ -203,6 +214,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
     }
 
     private suspend fun syncHass() {
-        if (HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) == 0L) hass.sync()
+        if (HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) != 0L) return
+        hass.sync()
+        hassSkipped.send()
     }
 }
