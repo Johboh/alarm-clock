@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johboh.alarmclock.AppContainer
@@ -38,6 +39,7 @@ import dev.johboh.alarmclock.system.DarkMode
 import dev.johboh.alarmclock.ui.SectionTitle
 import dev.johboh.alarmclock.ui.SwitchRow
 import dev.johboh.alarmclock.ui.update.VersionSetting
+import dev.johboh.alarmclock.update.GitHubReleases
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +48,7 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onOpenLog: (
     val updateCheck by container.settings.updateCheck.collectAsStateWithLifecycle()
     val darkMode by container.settings.darkMode.collectAsStateWithLifecycle()
     val hass by container.hassSettings.config.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
     val hassStatus by container.hassSettings.status.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -96,6 +99,13 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onOpenLog: (
             ChoiceRow("Dark mode", darkMode, DarkMode.entries, ::darkModeText, container.settings::setDarkMode)
             VersionSetting(container.updates)
             SwitchRow("Check for updates when the app opens", updateCheck, container.settings::setUpdateCheck)
+            SettingRow("Alarm Clock on GitHub", GitHubReleases.PROJECT.removePrefix("https://"), Icons.AutoMirrored.Filled.KeyboardArrowRight) {
+                try {
+                    uriHandler.openUri(GitHubReleases.PROJECT)
+                } catch (_: IllegalArgumentException) {
+                    // No browser: the address is there to read.
+                }
+            }
         }
     }
 }

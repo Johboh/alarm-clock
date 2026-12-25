@@ -241,7 +241,7 @@ fun HassScreen(onBack: () -> Unit) {
                     "Home Assistant has it: " + when (val sent = status[form.entityId]?.sent) {
                         null, NO_ALARM -> "no alarm."
                         else -> formatDayAndTime(context, sent * 1000) + "."
-                    } + if (viewModel.missing.isEmpty()) "" else " It doesn't have ${viewModel.missing.joinToString(" and ")} yet. The rest works without.",
+                    } + if (viewModel.missing.isEmpty()) "" else " It doesn't have ${viewModel.missing.joinToString(" or ")} yet. The rest works without.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )

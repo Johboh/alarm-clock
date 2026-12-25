@@ -30,8 +30,9 @@ class GitHubReleases(
         }
     }
 
-    private companion object {
-        const val LATEST = "https://github.com/Johboh/alarm-clock/releases/latest/download/latest.json"
-        val json = Json { ignoreUnknownKeys = true }
+    companion object {
+        const val PROJECT = "https://github.com/Johboh/alarm-clock"
+        private const val LATEST = "$PROJECT/releases/latest/download/latest.json"
+        private val json = Json { ignoreUnknownKeys = true }
     }
 }
