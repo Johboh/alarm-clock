@@ -16,7 +16,12 @@ data class Release(
     val url: String,
     /** Everything in the changelog, newest first. */
     val changes: List<ReleaseNote> = emptyList(),
-)
+) {
+    val isBeta: Boolean get() = isBeta(versionName)
+}
+
+/** A build between two releases, such as 0.5.0-dev.7. */
+fun isBeta(versionName: String): Boolean = '-' in versionName
 
 /** One change, in a short line, and the version that brought it. */
 @Serializable

@@ -68,6 +68,16 @@ class AppSettings(context: Context) {
         _updateCheck.value = on
     }
 
+    private val _betas = MutableStateFlow(prefs.getBoolean(KEY_BETAS, false))
+
+    /** Get betas too. Off: only the released versions. */
+    val betas: StateFlow<Boolean> = _betas.asStateFlow()
+
+    fun setBetas(on: Boolean) {
+        prefs.edit { putBoolean(KEY_BETAS, on) }
+        _betas.value = on
+    }
+
     private val _otherApps = MutableStateFlow(prefs.getStringSet(KEY_OTHER_APPS, null).orEmpty().toSet())
 
     /** The other apps whose alarms Home Assistant is to know about, by package. See OtherAlarms. */
@@ -135,6 +145,7 @@ class AppSettings(context: Context) {
         const val KEY_VIBRATE = "vibrate"
         const val KEY_ON_LOCK_SCREEN = "on_lock_screen"
         const val KEY_UPDATE_CHECK = "update_check"
+        const val KEY_BETAS = "betas"
         const val KEY_OTHER_APPS = "other_apps_for_hass"
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"

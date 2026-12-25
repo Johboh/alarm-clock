@@ -22,6 +22,7 @@ class UpdatesTest {
     private val server get() = serverRule.server
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var mayLook = true
+    @Volatile private var wantsBeta = false
     @Volatile private var now = 1_800_000_000_000L
     private val installed = mutableListOf<Release>()
     private var event: InstallEvent = InstallEvent.Confirming
@@ -35,8 +36,11 @@ class UpdatesTest {
 
     @After fun stop() = scope.cancel()
 
-    private fun updates(installer: Installer? = this.installer, url: String = server.url("/latest.json").toString()) =
-        Updates(InstalledApp("dev.johboh.alarmclock", 100, "0.1.0"), GitHubReleases(url), installer, scope, log = {}, mayLook = { mayLook }, now = { now })
+    private fun updates(installer: Installer? = this.installer, version: String = "0.1.0") = Updates(
+        InstalledApp("dev.johboh.alarmclock", 100, version),
+        GitHubReleases(server.url("/latest.json").toString(), server.url("/beta.json").toString()),
+        installer, scope, log = {}, mayLook = { mayLook }, wantsBeta = { wantsBeta }, now = { now },
+    )
 
     private fun respond(versionCode: Long, packageName: String = "dev.johboh.alarmclock") = respond(
         200,
@@ -133,6 +137,60 @@ class UpdatesTest {
         assertEquals("There is no update on GitHub", updates.after { checkNow() }.status)
         respond(200, "<html>")
         assertEquals("Could not read GitHub's answer about updates", updates.after { checkNow() }.status)
+    }
+
+    @Test fun `betas are only looked for when they are wanted`() {
+        respond(100)
+        updates().after { checkNow() }
+        assertEquals(1, server.requestCount)
+        assertEquals("/latest.json", server.takeRequest().target)
+    }
+
+    @Test fun `with betas, the newest of both is offered`() {
+        wantsBeta = true
+        respond(200)
+        respond(203)
+        assertEquals(203L, updates().after { opened() }.available?.versionCode)
+        respond(300)
+        respond(203)
+        assertEquals(300L, updates().after { opened() }.available?.versionCode)
+    }
+
+    @Test fun `with betas, one of the two is enough when it is newer`() {
+        wantsBeta = true
+        respond(404, "Not Found")
+        respond(203)
+        assertEquals(203L, updates().after { opened() }.available?.versionCode)
+        respond(200)
+        respond(200, "<html>")
+        assertEquals(200L, updates().after { opened() }.available?.versionCode)
+        respond(100)
+        respond(503, "")
+        assertTrue(updates().after { opened() }.status!!.startsWith("Could not reach GitHub"))
+    }
+
+    @Test fun `choosing Beta asks at once, and choosing Stable takes the offer back`() {
+        val updates = updates()
+        respond(100)
+        updates.after { opened() }
+        wantsBeta = true
+        respond(100)
+        respond(103)
+        assertEquals(103L, updates.after { channelChanged() }.available?.versionCode)
+        wantsBeta = false
+        respond(100)
+        val state = updates.after { channelChanged() }
+        assertNull(state.available)
+        assertFalse(state.prompt)
+        assertEquals("You have the latest version", state.status)
+    }
+
+    @Test fun `on a beta, Stable says that it stays until the next release`() {
+        val updates = updates(version = "0.1.0-dev.3")
+        respond(99)
+        assertEquals("You keep this beta until a newer stable version is released", updates.after { checkNow() }.status)
+        respond(200)
+        assertTrue(updates.after { checkNow() }.prompt)
     }
 
     @Test fun `Update hands the release to the installer and says what became of it`() = runBlocking {

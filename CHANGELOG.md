@@ -3,6 +3,10 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
+## Unreleased
+
+- You can choose in the settings to get betas: versions with new changes, before they are released
+
 ## 0.4.0
 
 - The list now also shows alarms from other apps on your phone, such as the clock that came with it. Tap the house if Home Assistant should know about the alarms from that app

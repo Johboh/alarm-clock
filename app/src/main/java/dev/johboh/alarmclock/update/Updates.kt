@@ -41,6 +41,8 @@ class Updates(
     private val log: suspend (String) -> Unit,
     /** May the app look by itself when it is opened? */
     private val mayLook: () -> Boolean = { true },
+    /** Does the user want betas too? */
+    private val wantsBeta: () -> Boolean = { false },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     val supported: Boolean get() = installer != null
@@ -66,6 +68,16 @@ class Updates(
     /** Settings: Check for updates. */
     fun checkNow() = check(asked = true)
 
+    /** Stable or Beta was chosen: what was offered no longer counts, and GitHub is asked again. */
+    fun channelChanged() {
+        if (installJob?.isActive == true) return
+        val before = checkJob
+        checkJob = null
+        before?.cancel()
+        _state.value = UpdateState()
+        check(asked = true, after = before)
+    }
+
     /** For tests: waits for the check in progress, if any. */
     internal suspend fun awaitCheck() {
         checkJob?.join()
@@ -74,12 +86,14 @@ class Updates(
     /** True when [at] is [ms] ago or more, was never, or is in the future (the clock was changed). */
     private fun isPast(at: Long?, ms: Long): Boolean = at == null || now() - at !in 0 until ms
 
-    private fun check(asked: Boolean) {
+    /** [after]: a cancelled check, which must be over before this one shows anything. */
+    private fun check(asked: Boolean, after: Job? = null) {
         if (installer == null || checkJob?.isActive == true || installJob?.isActive == true) return
         checkJob = scope.launch {
+            after?.join()
             _state.update { it.copy(checking = true, status = if (asked) "Checking…" else it.status) }
             val status = try {
-                val release = releases.latest()
+                val release = releases.latest(wantsBeta(), app.versionCode)
                 answeredAt = now()
                 offer(release, asked)
             } catch (e: CancellationException) {
@@ -100,6 +114,8 @@ class Updates(
     private fun offer(release: Release?, asked: Boolean): String {
         if (release == null || release.packageName != app.packageName || release.versionCode <= app.versionCode) {
             _state.update { it.copy(available = null, prompt = false) }
+            // Android refuses an older version.
+            if (isBeta(app.versionName) && !wantsBeta()) return "You keep this beta until a newer stable version is released"
             return if (release == null) "There is no update on GitHub" else "You have the latest version"
         }
         val putOff = later?.let { it.versionCode == release.versionCode && !isPast(it.at, LATER_MS) } ?: false

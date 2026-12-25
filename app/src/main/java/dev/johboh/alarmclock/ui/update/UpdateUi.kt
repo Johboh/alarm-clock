@@ -36,6 +36,7 @@ fun UpdateDialog(updates: Updates) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Alarm Clock ${release.versionName} is available. You have ${updates.currentVersion}.")
+                if (release.isBeta) Text("This is a beta, with changes that are not released yet. You can't go back to an older version.")
                 if (release.changes.isNotEmpty()) WhatsNew(release.changes)
                 Text(
                     "The app closes while it updates. You keep all your alarms, and they will still ring.",

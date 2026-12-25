@@ -39,6 +39,7 @@ import dev.johboh.alarmclock.update.GitHubReleases
 fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onOpenLog: () -> Unit, onBack: () -> Unit) {
     val ring by container.settings.ring.collectAsStateWithLifecycle()
     val updateCheck by container.settings.updateCheck.collectAsStateWithLifecycle()
+    val betas by container.settings.betas.collectAsStateWithLifecycle()
     val darkMode by container.settings.darkMode.collectAsStateWithLifecycle()
     val hass by container.hassSettings.config.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
@@ -123,6 +124,14 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onOpenLog: (
             )
             ChoiceRow("Dark mode", darkMode, DarkMode.entries, ::darkModeText, container.settings::setDarkMode)
             VersionSetting(container.updates)
+            if (container.updates.supported) {
+                ChoiceRow("Which versions to install", betas, listOf(false, true), ::versionsText) {
+                    if (it != betas) {
+                        container.settings.setBetas(it)
+                        container.updates.channelChanged()
+                    }
+                }
+            }
             SwitchRow("Check for updates when the app opens", updateCheck, container.settings::setUpdateCheck)
             SettingRow("See the project on GitHub", GitHubReleases.PROJECT.removePrefix("https://"), Icons.AutoMirrored.Filled.KeyboardArrowRight) {
                 try {
@@ -140,5 +149,7 @@ private fun darkModeText(mode: DarkMode) = when (mode) {
     DarkMode.ON -> "Always on"
     DarkMode.OFF -> "Always off"
 }
+
+private fun versionsText(betas: Boolean) = if (betas) "Beta: also new changes that are not released yet" else "Stable: only released versions"
 
 private fun minutesText(minutes: Int) = if (minutes == 1) "1 minute" else "$minutes minutes"

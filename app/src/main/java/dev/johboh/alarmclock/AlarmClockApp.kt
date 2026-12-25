@@ -131,6 +131,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
             scope = appScope,
             log = { log.app.info("Updates: $it") },
             mayLook = { settings.updateCheck.value },
+            wantsBeta = { settings.betas.value },
         )
     }
 
