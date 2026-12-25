@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,6 +28,10 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     val hassStatus = container.hassSettings.status
     val ringing = container.settings.ringing
     val others = container.others.alarms
+
+    /** All that are in the list, also those without an alarm now. */
+    val appsWithAlarms = container.others.apps.map { apps -> apps.filter(container.otherApps::isInstalled) }
+        .stateIn(viewModelScope, whileShown, emptyList())
 
     /** Those that Home Assistant is to know about. */
     val otherApps = container.settings.otherApps
@@ -63,18 +68,18 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { container.alarms.unskip(alarm.id, at) }
     }
 
-    fun nameOf(alarm: OtherAlarm) = container.otherApps.name(alarm.app)
+    fun nameOf(app: String) = container.otherApps.name(app)
 
-    fun iconOf(alarm: OtherAlarm) = container.otherApps.icon(alarm.app)
+    fun iconOf(app: String) = container.otherApps.icon(app)
 
-    fun setOtherForHass(alarm: OtherAlarm, on: Boolean) {
-        viewModelScope.launch { container.setOtherForHass(alarm.app, on) }
-        val of = if (alarm.app == OtherAlarm.UNNAMED) "apps without a name" else nameOf(alarm)
+    fun setOtherForHass(app: String, on: Boolean) {
+        viewModelScope.launch { container.setOtherForHass(app, on) }
+        val of = if (app == OtherAlarm.UNNAMED) "apps without a name" else nameOf(app)
         toast(if (on) "Home Assistant will know about the alarms from $of" else "Home Assistant won't know about the alarms from $of")
     }
 
-    fun open(alarm: OtherAlarm) {
-        if (!container.otherApps.open(alarm)) toast("This alarm can't be opened from here")
+    fun open(app: String, alarm: OtherAlarm?) {
+        if (!container.otherApps.open(app, alarm)) toast("This app can't be opened from here")
     }
 
     private fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()

@@ -20,6 +20,8 @@ data class OtherAlarm(
     val at: Long,
     /** It is the next alarm of the phone. If not, Android doesn't show it any more, and it can have been changed since it did. */
     val isNext: Boolean = true,
+    /** In which start of the phone it was last seen, see [OtherState.boot]. */
+    val boot: Int = 0,
 ) {
     companion object {
         /** Android doesn't say which app it is: one that is neither named nor described under "queries" in the manifest. */
@@ -31,7 +33,9 @@ data class OtherAlarm(
 data class OtherState(
     /** In the order they ring, one for each app. For a moment also one that has just begun to ring. */
     val alarms: List<OtherAlarm> = emptyList(),
-    /** Which start of the phone they are from, counted by Android. */
+    /** Every app that was seen with an alarm. Not the [OtherAlarm.UNNAMED]. */
+    val apps: Set<String> = emptySet(),
+    /** The start of the phone this is about, counted by Android. */
     val boot: Int = 0,
     /** From when on that start is over, and what Android shows can be relied on. */
     val settledAt: Long = 0,
@@ -60,6 +64,11 @@ class OtherAlarms(
     private val _alarms = MutableStateFlow(store.state.alarms)
     val alarms: StateFlow<List<OtherAlarm>> = _alarms.asStateFlow()
 
+    private val _apps = MutableStateFlow(store.state.apps)
+
+    /** The apps that have, or once had, an alarm. */
+    val apps: StateFlow<Set<String>> = _apps.asStateFlow()
+
     /** Asks Android what is next. Returns whether that is news about another app. */
     @Synchronized
     fun look(): Boolean {
@@ -68,10 +77,12 @@ class OtherAlarms(
         val started = if (boot() == before.boot) before else before.copy(boot = boot(), settledAt = now + SETTLE_MS)
         // Not if the clock was set back in the meantime.
         val settling = started.settledAt - now in 1..SETTLE_MS
-        val alarms = otherAlarms(before.alarms, next(), ownApp, now, settling)
-        if (alarms == before.alarms && started == before) return false
-        store.state = started.copy(alarms = alarms)
+        val alarms = otherAlarms(before.alarms, next(), ownApp, now, started.boot, settling)
+        val after = started.copy(alarms = alarms, apps = before.apps + alarms.map { it.app } - OtherAlarm.UNNAMED)
+        if (after == before) return false
+        store.state = after
         _alarms.value = alarms
+        _apps.value = after.apps
         logChanges(before.alarms, alarms, now)
         return alarms != before.alarms
     }
@@ -102,23 +113,23 @@ class OtherAlarms(
 fun List<OtherAlarm>.of(apps: Set<String>): List<OtherAlarm> = filter { it.app in apps }
 
 /**
- * The alarms of the other apps, after Android said that [next] is next. While it is [settling], that an alarm isn't
- * shown means nothing.
+ * The alarms of the other apps, after Android said that [next] is next. While it is [settling] after start [boot] of the
+ * phone, that an alarm from before it isn't shown means nothing.
  *
  * Of each app it is the one that was seen last. If an app has several, the later ones can't be told from an earlier
  * time of the same alarm, and they are seen in their turn.
  */
-fun otherAlarms(before: List<OtherAlarm>, next: NextAlarm?, ownApp: String, now: Long, settling: Boolean): List<OtherAlarm> {
+fun otherAlarms(before: List<OtherAlarm>, next: NextAlarm?, ownApp: String, now: Long, boot: Int, settling: Boolean): List<OtherAlarm> {
     val seen = next?.takeIf { it.app != ownApp && it.at > now }
     val kept = before.filter { alarm ->
         when {
             // It rings. Home Assistant keeps its time for a moment, see HOLD_MS.
             alarm.at <= now -> now - alarm.at < HassSync.HOLD_MS
             alarm.app == seen?.app -> false
-            settling -> true
+            settling && alarm.boot != boot -> true
             // With this one still set, Android would have shown it.
             else -> next != null && alarm.at >= next.at
         }
     }
-    return (kept.map { it.copy(isNext = false) } + listOfNotNull(seen?.let { OtherAlarm(it.app, it.at) })).sortedBy { it.at }
+    return (kept.map { it.copy(isNext = false) } + listOfNotNull(seen?.let { OtherAlarm(it.app, it.at, boot = boot) })).sortedBy { it.at }
 }

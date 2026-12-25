@@ -32,14 +32,21 @@ class OtherApps(private val context: Context) {
         }
     }
 
+    fun isInstalled(app: String): Boolean = try {
+        packages.getApplicationInfo(app, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
     fun icon(app: String): Drawable? = try {
         packages.getApplicationIcon(app)
     } catch (_: PackageManager.NameNotFoundException) {
         null
     }
 
-    /** Opens [alarm] in the app it is from, or else that app. False if neither can be done. */
-    fun open(alarm: OtherAlarm): Boolean = show(alarm) || start(alarm.app)
+    /** Opens the [alarm] of [app] there, or else that app. False if neither can be done. */
+    fun open(app: String, alarm: OtherAlarm?): Boolean = (alarm != null && show(alarm)) || start(app)
 
     /** With what the app gave Android for this, if the alarm is still the next one. */
     private fun show(alarm: OtherAlarm): Boolean {

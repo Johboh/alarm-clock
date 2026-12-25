@@ -91,6 +91,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
     val hassStatus by viewModel.hassStatus.collectAsStateWithLifecycle()
     val ringing by viewModel.ringing.collectAsStateWithLifecycle()
     val others by viewModel.others.collectAsStateWithLifecycle()
+    val appsWithAlarms by viewModel.appsWithAlarms.collectAsStateWithLifecycle()
     val otherApps by viewModel.otherApps.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
@@ -130,7 +131,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
         }
         val forHass = list.map { it.whileRinging(ringing) }
         val othersForHass = others.of(otherApps)
-        val usesHass = list.any { it.publish } || othersForHass.isNotEmpty()
+        val usesHass = list.any { it.publish } || othersForHass.isNotEmpty() || appsWithAlarms.any { it in otherApps }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -179,16 +180,22 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
             }
             // One that rings now is still among them for a moment.
             val coming = others.filter { it.at > now }
-            if (coming.isNotEmpty()) item(key = "others") { OthersTitle() }
-            items(coming, key = { "other ${it.app}" }) { alarm ->
+            // Then the apps that have none now: they keep their place, and their house.
+            val apps = coming.map { it.app to it } + (appsWithAlarms - coming.map { it.app }.toSet()).map { it to null }
+            if (apps.isNotEmpty()) item(key = "others") { OthersTitle() }
+            items(apps, key = { (app, _) -> "other $app" }) { (app, alarm) ->
                 OtherAlarmCard(
                     alarm = alarm,
-                    name = remember(alarm.app) { viewModel.nameOf(alarm) },
-                    icon = remember(alarm.app) { viewModel.iconOf(alarm) },
+                    name = remember(app) { viewModel.nameOf(app) },
+                    icon = remember(app) { viewModel.iconOf(app) },
                     now = now,
-                    hass = if (alarm in othersForHass) publishState(alarm, forHass, hass, hassStatus, othersForHass) else null,
-                    onClick = { viewModel.open(alarm) },
-                    onHassChange = { viewModel.setOtherForHass(alarm, it) },
+                    hass = when {
+                        app !in otherApps -> null
+                        alarm == null -> PublishState.OFF
+                        else -> publishState(alarm, forHass, hass, hassStatus, othersForHass)
+                    },
+                    onClick = { viewModel.open(app, alarm) },
+                    onHassChange = { viewModel.setOtherForHass(app, it) },
                 )
             }
         }

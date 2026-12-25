@@ -101,6 +101,30 @@ class OtherAlarmsTest {
         assertEquals(listOf(next!!.at), others.alarms.value.map { it.at })
     }
 
+    @Test fun `an app stays known when its alarm is turned off`() {
+        shows(CLOCK, 30)
+        showsNothing()
+        assertEquals(setOf(CLOCK), others.apps.value)
+        shows(OtherAlarm.UNNAMED, 30)
+        shows(OWN, 40)
+        assertEquals("only with a name", setOf(CLOCK), create().apps.value)
+    }
+
+    @Test fun `an alarm that is turned off is gone at once, also just after the app was installed or the phone started`() {
+        store.state = OtherState()
+        others = create()
+        shows(CLOCK, 30)
+        showsNothing()
+        assertEquals(emptyList<String>(), list())
+        shows(CLOCK, 30)
+        boot = 2
+        showsNothing()
+        assertEquals("not set again yet", listOf("clock 30?"), list())
+        shows(CLOCK, 30)
+        shows(OWN, 40)
+        assertEquals(emptyList<String>(), list())
+    }
+
     @Test fun `a restart doesn't lose alarms that are not set again yet`() {
         shows(CLOCK, 60)
         boot = 2

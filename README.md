@@ -260,7 +260,8 @@ whichever rings first: an alarm of yours that is for Home Assistant, or one from
   every app, and the choice is remembered for all later alarms from that app.
 - Android only shows one alarm to other apps: the next one on the phone. An alarm that comes after it is hidden, also
   when the next one is from this app. So the app remembers the last alarm it saw from each app, until its time has
-  passed or it is clear that it is gone. While it is hidden it says **may have changed**, as nobody can know.
+  passed or it is clear that it is gone. While it is hidden it says **if it is still on**, as nobody can know.
+- An app that has had an alarm stays in the list, with **no known alarm** until it has one again.
 - An alarm that was never the next one can't be in the list. Android shows it as soon as those before it have rung or
   are turned off, and so before it rings.
 - When such an alarm rings, the sensor keeps its time for 10 seconds more, as for your own.

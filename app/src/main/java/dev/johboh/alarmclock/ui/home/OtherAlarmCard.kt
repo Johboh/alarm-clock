@@ -46,10 +46,11 @@ fun OthersTitle() {
     }
 }
 
-/** An alarm of another app. It can be looked at there, but not changed here. */
+/** Another app and its alarm. That can be looked at there, but not changed here. */
 @Composable
 fun OtherAlarmCard(
-    alarm: OtherAlarm,
+    /** Null: it had one, but not now, as far as is known. */
+    alarm: OtherAlarm?,
     name: String,
     icon: Drawable?,
     now: Long,
@@ -71,11 +72,20 @@ fun OtherAlarmCard(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(formatTime(context, alarm.at), style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    dayText(alarm.at, now) + if (alarm.isNext) "" else " (may have changed)",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (alarm == null) {
+                    // There can be one after the next alarm of the phone, which Android doesn't show.
+                    Text(
+                        "No known alarm right now",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(formatTime(context, alarm.at), style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        dayText(alarm.at, now) + if (alarm.isNext) "" else ", if it is still on",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             IconToggleButton(checked = hass != null, onCheckedChange = onHassChange) {
                 if (hass != null) {
