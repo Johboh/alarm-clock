@@ -1,6 +1,8 @@
 package dev.johboh.alarmclock.system
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.InetAddress
 
@@ -28,6 +30,18 @@ object LocalNetwork {
         } else {
             null
         }
+
+    /** What the phone is connected with, for the log: "Wi-Fi", "mobile data, VPN". */
+    fun connection(context: Context): String {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val network = manager.getNetworkCapabilities(manager.activeNetwork) ?: return "no network"
+        return listOfNotNull(
+            "Wi-Fi".takeIf { network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) },
+            "mobile data".takeIf { network.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) },
+            "cable".takeIf { network.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) },
+            "VPN".takeIf { network.hasTransport(NetworkCapabilities.TRANSPORT_VPN) },
+        ).ifEmpty { listOf("another network") }.joinToString()
+    }
 
     /** Parses an IP literal without DNS lookups; null for host names. */
     private fun ipLiteral(host: String): InetAddress? {

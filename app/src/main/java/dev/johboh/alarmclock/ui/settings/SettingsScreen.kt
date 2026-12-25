@@ -41,7 +41,7 @@ import dev.johboh.alarmclock.ui.update.VersionSetting
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onOpenLog: () -> Unit, onBack: () -> Unit) {
     val ring by container.settings.ring.collectAsStateWithLifecycle()
     val updateCheck by container.settings.updateCheck.collectAsStateWithLifecycle()
     val darkMode by container.settings.darkMode.collectAsStateWithLifecycle()
@@ -93,6 +93,12 @@ fun SettingsScreen(container: AppContainer, onOpenHass: () -> Unit, onBack: () -
             )
 
             SectionTitle("App")
+            SettingRow(
+                "Log",
+                "What the alarms did, and the contact with Home Assistant",
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                onOpenLog,
+            )
             ChoiceRow("Dark mode", darkMode, DarkMode.entries, ::darkModeText, container.settings::setDarkMode)
             VersionSetting(container.updates)
             SwitchRow("Check for updates when the app opens", updateCheck, container.settings::setUpdateCheck)

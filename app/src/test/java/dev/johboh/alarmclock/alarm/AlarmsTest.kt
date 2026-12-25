@@ -348,4 +348,40 @@ class AlarmsTest {
         alarms.reschedule()
         assertEquals(ms("2026-12-24T07:00"), android[id])
     }
+
+    @Test fun `the log tells what happened, and when`() = runBlocking {
+        val log = mutableListOf<String>()
+        val quiet = object : AlarmEvents {
+            override fun ring(alarm: Alarm) = Unit
+            override fun missed(alarm: Alarm, at: Long) = Unit
+            override suspend fun changed(byUser: Boolean) = Unit
+        }
+        // The times in the log are those of the phone.
+        now = now.withZoneSameLocal(ZoneId.systemDefault())
+        val alarms = Alarms(store, scheduler, quiet, { level, message, _ -> log += "$level $message" }, now = { now })
+        val id = alarms.save(Alarm(hour = 6, minute = 45, label = "Work", days = Days.EVERY_DAY, publish = true)).id
+        assertEquals("INFO 06:45 Work: added. Every day, for Home Assistant. Rings Fri 25 Dec 06:45", log.last())
+        alarms.skip(id, store.get(id)!!.nextAt!!)
+        assertEquals("INFO 06:45 Work: skips Fri 25 Dec 06:45. Rings Sat 26 Dec 06:45", log.last())
+        alarms.unskip(id)
+
+        suspend fun fire(late: Long) {
+            now = java.time.Instant.ofEpochMilli(android[id]!! + late).atZone(now.zone)
+            alarms.fire(id)
+        }
+        fire(late = 120)
+        assertEquals("INFO 06:45 Work: rings, 120 ms after its time", log.last())
+        alarms.snooze(id, 10)
+        assertEquals("INFO 06:45 Work: snoozed until Fri 25 Dec 06:55", log.last())
+        fire(late = 90_000)
+        assertEquals("WARN 06:45 Work: rings 1 min late, after a snooze. It was set for Fri 25 Dec 06:55", log.last())
+        fire(late = 3 * 60 * 60_000L)
+        assertTrue(log.last(), log.last().startsWith("ERROR 06:45 Work: missed. It was set for Sat 26 Dec 06:45, 3 h ago."))
+        alarms.reschedule()
+        assertEquals("INFO Set again: 1 alarm. Next: 06:45 Work, Sun 27 Dec 06:45", log.last())
+        alarms.fire(id)
+        assertEquals("WARN 06:45 Work: Android started it, but it isn't time. Rings Sun 27 Dec 06:45", log.last())
+        alarms.delete(id)
+        assertEquals("INFO 06:45 Work: deleted", log.last())
+    }
 }

@@ -6,11 +6,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
+import dev.johboh.alarmclock.log.Logger
 import dev.johboh.alarmclock.ui.MainActivity
 
 /** Alarms of the kind that wakes the phone at the exact time, and that Android shows as the next alarm. */
-class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
+class AndroidAlarmScheduler(private val context: Context, private val log: Logger) : AlarmScheduler {
     private val manager = context.getSystemService(AlarmManager::class.java)
 
     override fun set(id: Long, at: Long) {
@@ -19,7 +19,7 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
             manager.setAlarmClock(AlarmClockInfo(at, show), fireIntent(id))
         } catch (e: SecurityException) {
             // Android 12: the user took the permission away. The app says so; this can be minutes late.
-            Log.w("AlarmClock", "No exact alarms", e)
+            log.error("Android doesn't let the app set exact alarms. This one can be late")
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, fireIntent(id))
         }
     }

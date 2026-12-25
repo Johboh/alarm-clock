@@ -29,20 +29,44 @@ data class SystemStatus(
     /** Null before Android 17, which is when the permission was added. */
     val localNetwork: Boolean?,
 ) {
+    /** For the log: what can keep an alarm from ringing, or from being heard, seen or sent. */
+    fun problems(): List<String> = listOfNotNull(
+        "it may not set exact alarms".takeIf { !exactAlarms },
+        "notifications are off".takeIf { !notifications },
+        "it may not use the whole screen".takeIf { !fullScreen },
+        "the alarm volume is 0".takeIf { !alarmVolumeOn },
+        "Do not disturb is on total silence".takeIf { totalSilence },
+        "battery optimization is on".takeIf { !ignoringBatteryOptimizations },
+        "Android pauses it when it isn't used".takeIf { hibernationEnabled },
+        "it may not reach the local network".takeIf { localNetwork == false },
+    )
+
     companion object {
         suspend fun read(context: Context) = SystemStatus(
             exactAlarms = AndroidAlarmScheduler.canBeExact(context),
             notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
-            fullScreen = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-                context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent(),
+            fullScreen = fullScreen(context),
             alarmVolumeOn = context.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) > 0,
-            totalSilence = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter ==
-                NotificationManager.INTERRUPTION_FILTER_NONE,
+            totalSilence = totalSilence(context),
             ignoringBatteryOptimizations = context.getSystemService(PowerManager::class.java)
                 .isIgnoringBatteryOptimizations(context.packageName),
             hibernationEnabled = hibernationEnabled(context),
             localNetwork = localNetworkGranted(context),
         )
+
+        /** For the log, while an alarm rings: what keeps it from being heard or seen. */
+        fun ringingProblems(context: Context): List<String> = listOfNotNull(
+            "the alarm volume is 0".takeIf { context.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 },
+            "Do not disturb is on total silence".takeIf { totalSilence(context) },
+            "notifications are off".takeIf { !NotificationManagerCompat.from(context).areNotificationsEnabled() },
+            "it may not use the whole screen".takeIf { !fullScreen(context) },
+        )
+
+        private fun fullScreen(context: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+        private fun totalSilence(context: Context) =
+            context.getSystemService(NotificationManager::class.java).currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
 
         fun localNetworkGranted(context: Context): Boolean? =
             if (Build.VERSION.SDK_INT >= 37) {

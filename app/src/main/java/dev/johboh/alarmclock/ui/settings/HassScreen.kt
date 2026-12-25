@@ -73,6 +73,9 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
         result = null
         form = form.copy(entityId = HassConfig.entity(form.entityId), skipButton = HassConfig.button(form.skipButton))
         store.save(form)
+        container.log.hass.info(
+            "Settings saved: ${form.url}, ${form.entityId}" + if (form.skipButton.isEmpty()) "" else ", ${form.skipButton}",
+        )
         viewModelScope.launch {
             val outcome = container.hass.sync(test = true).let { if (it is HassResult.Failed) it else container.hassSkip.check(test = true) }
             // The app is to ask for the button before the next alarm.
@@ -87,6 +90,7 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     fun remove() {
         form = HassConfig(skipAtOnce = form.skipAtOnce)
         store.save(form)
+        container.log.hass.info("Settings removed")
         result = null
     }
 }

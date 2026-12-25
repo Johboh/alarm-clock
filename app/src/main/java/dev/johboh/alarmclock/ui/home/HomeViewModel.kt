@@ -38,7 +38,7 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     val status = _status.asStateFlow()
 
     fun refreshStatus() {
-        viewModelScope.launch { _status.value = SystemStatus.read(app) }
+        viewModelScope.launch { _status.value = SystemStatus.read(app).also(container::logProblems) }
     }
 
     fun setEnabled(alarm: Alarm, on: Boolean) {

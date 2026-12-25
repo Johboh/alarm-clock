@@ -23,6 +23,7 @@ import dev.johboh.alarmclock.ring.RingService
 import dev.johboh.alarmclock.system.DarkMode
 import dev.johboh.alarmclock.ui.edit.EditScreen
 import dev.johboh.alarmclock.ui.home.HomeScreen
+import dev.johboh.alarmclock.ui.log.LogScreen
 import dev.johboh.alarmclock.ui.settings.HassScreen
 import dev.johboh.alarmclock.ui.settings.SettingsScreen
 import dev.johboh.alarmclock.ui.theme.AlarmClockTheme
@@ -42,6 +43,10 @@ private object SettingsRoute
 
 @Serializable
 private object HassRoute
+
+/** [alarm] is the one whose house was tapped, or 0. */
+@Serializable
+private data class LogRoute(val alarm: Long = 0)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +79,7 @@ class MainActivity : ComponentActivity() {
                             onEdit = { nav.navigate(EditRoute(it)) },
                             onOpenSettings = { nav.navigate(SettingsRoute) },
                             onOpenHass = { nav.navigate(HassRoute) },
+                            onOpenLog = { nav.navigate(LogRoute(it)) },
                         )
                     }
                     composable<EditRoute> { entry ->
@@ -84,7 +90,19 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable<SettingsRoute> {
-                        SettingsScreen(container, onOpenHass = { nav.navigate(HassRoute) }, onBack = { nav.popBackStack() })
+                        SettingsScreen(
+                            container,
+                            onOpenHass = { nav.navigate(HassRoute) },
+                            onOpenLog = { nav.navigate(LogRoute()) },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
+                    composable<LogRoute> { entry ->
+                        LogScreen(
+                            alarmId = entry.toRoute<LogRoute>().alarm,
+                            onOpenHass = { nav.navigate(HassRoute) },
+                            onBack = { nav.popBackStack() },
+                        )
                     }
                     composable<HassRoute> { HassScreen(onBack = { nav.popBackStack() }) }
                 }
@@ -114,8 +132,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val container = container
-        // Android forgets the alarms of an app that was force-stopped, until it is opened again.
-        container.appScope.launch { container.reschedule() }
+        container.appScope.launch { container.opened() }
         container.updates.opened()
     }
 }

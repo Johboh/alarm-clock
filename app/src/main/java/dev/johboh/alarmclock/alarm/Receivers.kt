@@ -1,13 +1,15 @@
 package dev.johboh.alarmclock.alarm
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
-import android.util.Log
 import dev.johboh.alarmclock.AppContainer
 import dev.johboh.alarmclock.container
+import dev.johboh.alarmclock.log.error
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 
 /** The time of an alarm has come, or that of a [ACTION_CHECK], or a button of a notification was tapped. */
 class AlarmReceiver : BroadcastReceiver() {
@@ -45,7 +47,19 @@ class AlarmReceiver : BroadcastReceiver() {
 class SystemReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // The receiver is open to other apps, but setting the alarms again does no harm.
-        work(context) { reschedule() }
+        val why = when (intent.action) {
+            Intent.ACTION_LOCKED_BOOT_COMPLETED -> "The phone has started"
+            Intent.ACTION_BOOT_COMPLETED -> "The phone has started, and was unlocked"
+            Intent.ACTION_MY_PACKAGE_REPLACED -> "The app was updated"
+            Intent.ACTION_TIME_CHANGED -> "The clock of the phone was set"
+            Intent.ACTION_TIMEZONE_CHANGED -> "The time zone is ${ZoneId.systemDefault()} now"
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> "Android lets the app set exact alarms again"
+            else -> null
+        }
+        work(context) {
+            why?.let(log.app::info)
+            reschedule()
+        }
     }
 }
 
@@ -62,8 +76,9 @@ private fun BroadcastReceiver.work(context: Context, block: suspend AppContainer
         try {
             container.block()
         } catch (e: Exception) {
-            Log.e("AlarmClock", "Receiver failed", e)
+            container.log.app.error("Failed at an alarm or a restart", e)
         } finally {
+            container.log.flush()
             pending.finish()
         }
     }

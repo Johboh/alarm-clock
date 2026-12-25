@@ -4,6 +4,7 @@ import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 @Entity(tableName = "alarms")
@@ -36,6 +37,9 @@ data class Alarm(
     val ringsAt: Long? get() = listOfNotNull(nextAt, snoozedUntil).minOrNull()
 
     val repeats: Boolean get() = days != Days.ONCE
+
+    /** For the log: "06:45 Work". */
+    val logName: String get() = String.format(Locale.ENGLISH, "%02d:%02d %s", hour, minute, label).trim()
 
     fun isSkipping(now: Long): Boolean = enabled && skippedAt != null && skippedAt > now
 }

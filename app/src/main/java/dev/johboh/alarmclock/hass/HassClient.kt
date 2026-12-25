@@ -28,11 +28,19 @@ sealed interface HassResult {
     data object Ok : HassResult
 
     /** [message] is for the user. [retry] is false when it takes the user to put it right. */
-    data class Failed(val message: String, val retry: Boolean) : HassResult
+    data class Failed(
+        val message: String,
+        val retry: Boolean,
+        /** False when Home Assistant has the right time all the same, as far as the app knows. */
+        val pending: Boolean = true,
+    ) : HassResult
 }
 
 /** When a button was pressed last, in epoch milliseconds. Null if it never was, or if [result] is a failure. */
 data class Press(val at: Long?, val result: HassResult)
+
+/** The time that a helper has, in epoch seconds. Null if [result] is a failure. */
+data class Reading(val time: Long?, val result: HassResult)
 
 /**
  * Sets a date and time helper in Home Assistant, in the same way as the hassalarm app: with the service
@@ -57,6 +65,18 @@ class HassClient(
         val result = call(config, set) { HassResult.Ok }
         // Home Assistant says OK even if there is no such helper.
         if (result == HassResult.Ok) verify(config, base, entity, time) else result
+    }
+
+    /** The time that [entity] has, whoever set it. */
+    suspend fun read(config: HassConfig, entity: String): Reading {
+        var time: Long? = null
+        val result = contact(config) { base ->
+            helper(config, base, entity) {
+                time = it
+                HassResult.Ok
+            }
+        }
+        return Reading(time.takeIf { result == HassResult.Ok }, result)
     }
 
     /** When the button [entity] was pressed last. */
@@ -92,16 +112,20 @@ class HassClient(
         else -> e.describe()
     }
 
-    private fun verify(config: HassConfig, base: HttpUrl, entity: String, time: Long): HassResult {
+    private fun verify(config: HassConfig, base: HttpUrl, entity: String, time: Long): HassResult = helper(config, base, entity) {
+        if (it == time) HassResult.Ok else HassResult.Failed("Home Assistant did not take the new time for $entity", retry = true)
+    }
+
+    /** Gives [onTime] the time that [entity] has, in epoch seconds. */
+    private fun helper(config: HassConfig, base: HttpUrl, entity: String, onTime: (Long?) -> HassResult): HassResult {
         val state = Request.Builder().url(base.at("api", "states", entity))
         return call(config, state, missing = "Home Assistant has no $entity") {
             val attributes = Json.parseToJsonElement(it.body.string()).jsonObject["attributes"]?.jsonObject ?: JsonObject(emptyMap())
             fun isOn(name: String) = attributes[name]?.jsonPrimitive?.booleanOrNull == true
-            when {
-                !isOn("has_date") || !isOn("has_time") -> HassResult.Failed("$entity has to be a helper with both date and time", retry = false)
-                attributes["timestamp"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toLong() != time ->
-                    HassResult.Failed("Home Assistant did not take the new time for $entity", retry = true)
-                else -> HassResult.Ok
+            if (!isOn("has_date") || !isOn("has_time")) {
+                HassResult.Failed("$entity has to be a helper with both date and time", retry = false)
+            } else {
+                onTime(attributes["timestamp"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toLong())
             }
         }
     }

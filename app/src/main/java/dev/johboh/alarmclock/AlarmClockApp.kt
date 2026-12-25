@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.UserManager
-import android.util.Log
 import androidx.work.Configuration
 import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.alarm.AlarmEvents
@@ -18,12 +17,17 @@ import dev.johboh.alarmclock.hass.HassSettings
 import dev.johboh.alarmclock.hass.HassSkip
 import dev.johboh.alarmclock.hass.HassSync
 import dev.johboh.alarmclock.hass.HassWorker
+import dev.johboh.alarmclock.log.EventLog
+import dev.johboh.alarmclock.log.LogDatabase
+import dev.johboh.alarmclock.log.error
 import dev.johboh.alarmclock.ring.RingService
 import dev.johboh.alarmclock.ring.SoundStore
 import dev.johboh.alarmclock.system.AppSettings
 import dev.johboh.alarmclock.system.BackupAgent
 import dev.johboh.alarmclock.system.LocalNetwork
 import dev.johboh.alarmclock.system.Notifications
+import dev.johboh.alarmclock.system.ProcessExits
+import dev.johboh.alarmclock.system.SystemStatus
 import dev.johboh.alarmclock.update.ApkInstaller
 import dev.johboh.alarmclock.update.GitHubReleases
 import dev.johboh.alarmclock.update.InstalledApp
@@ -47,6 +51,7 @@ class AlarmClockApp : Application(), Configuration.Provider {
         super.onCreate()
         container = AppContainer(this)
         container.notifications.createChannels()
+        container.logExits()
     }
 }
 
@@ -58,21 +63,37 @@ class AppContainer(private val context: Context) : AlarmEvents {
     /** What an alarm needs to ring is kept here, readable before the phone is unlocked. */
     private val earlyContext = context.createDeviceProtectedStorageContext()
 
+    val log = EventLog(LogDatabase.build(earlyContext).logDao(), appScope)
     val settings = AppSettings(earlyContext)
     val sounds = SoundStore(earlyContext)
     val notifications = Notifications(context)
-    private val scheduler = AndroidAlarmScheduler(context)
-    val alarms = Alarms(AppDatabase.build(earlyContext).alarmDao(), scheduler, events = this)
+    private val scheduler = AndroidAlarmScheduler(context, log.alarms)
+    val alarms = Alarms(AppDatabase.build(earlyContext).alarmDao(), scheduler, events = this, log.alarms)
 
     // Below: only once the phone is unlocked.
 
     val hassSettings by lazy { HassSettings(context) }
     private val hassClient by lazy { HassClient() }
     val hass by lazy {
-        HassSync(alarms::all, hassSettings, hassClient, hint = { LocalNetwork.failureHint(context, it.url.toString()) })
+        HassSync(
+            alarms::all,
+            hassSettings,
+            hassClient,
+            log.hass,
+            connection = { LocalNetwork.connection(context) },
+            hint = { LocalNetwork.failureHint(context, it.url.toString()) },
+        )
     }
     val hassSkip by lazy {
-        HassSkip(alarms::all, hassSettings, hassClient, { settings.pressesDoneUntil }, { settings.pressesDoneUntil = it }, ::skipForHass)
+        HassSkip(
+            alarms::all,
+            hassSettings,
+            hassClient,
+            doneUntil = { settings.pressesDoneUntil },
+            setDoneUntil = { settings.pressesDoneUntil = it },
+            skip = ::skipForHass,
+            log.hass,
+        )
     }
 
     val updates by lazy {
@@ -84,7 +105,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
             // A debug build is an app of its own, which a release can't replace.
             installer = if (debug) null else ApkInstaller(context),
             scope = appScope,
-            log = { Log.i("AlarmClock", "Updates: $it") },
+            log = { log.app.info("Updates: $it") },
             mayLook = { settings.updateCheck.value },
         )
     }
@@ -95,12 +116,22 @@ class AppContainer(private val context: Context) : AlarmEvents {
         try {
             RingService.ring(context, alarm)
         } catch (e: Exception) {
-            Log.e("AlarmClock", "Could not ring", e)
+            log.alarms.error("${alarm.logName}: could not ring", e)
             notifications.showCouldNotRing(alarm, e.describe())
         }
     }
 
     override fun missed(alarm: Alarm, at: Long) = notifications.showMissed(alarm, at)
+
+    /** The app was opened: Android forgets the alarms of an app that was force-stopped, until then. */
+    suspend fun opened() {
+        log.app.info("The app was opened")
+        reschedule()
+        if (!unlocked) return
+        // Before the button, as the list shows what comes of it.
+        syncHass()
+        hassSkip.check()
+    }
 
     /** Tells Android about every alarm again. */
     suspend fun reschedule() {
@@ -127,6 +158,26 @@ class AppContainer(private val context: Context) : AlarmEvents {
         notifications.showSkippedByHass(alarm, at)
     }
 
+    fun logExits() {
+        appScope.launch {
+            try {
+                ProcessExits.logNew(context, settings, log.app)
+            } catch (e: Exception) {
+                log.app.error("Could not find out why the app ended before", e)
+            }
+        }
+    }
+
+    /** What the log says now about [SystemStatus.problems]. */
+    private var loggedProblems = emptyList<String>()
+
+    fun logProblems(status: SystemStatus) {
+        val problems = status.problems()
+        if (problems == loggedProblems) return
+        loggedProblems = problems
+        if (problems.isEmpty()) log.app.info("Nothing stands in the way of the alarms any more") else log.app.warn("In the way of the alarms: ${problems.joinToString()}")
+    }
+
     private val unlocked get() = context.getSystemService(UserManager::class.java).isUserUnlocked
 
     /** Shows and sends what depends on the time, and comes back for the next such moment. */
@@ -141,7 +192,7 @@ class AppContainer(private val context: Context) : AlarmEvents {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("AlarmClock", "Could not show or send the next alarm", e)
+            log.app.error("Could not show or send the next alarm", e)
         }
     }
 
@@ -156,6 +207,10 @@ class AppContainer(private val context: Context) : AlarmEvents {
         // While the phone sleeps jobs wait, but for some seconds after this alarm the network can be used.
         if (!unlocked) return
         hassSkip.check()
+        syncHass()
+    }
+
+    private suspend fun syncHass() {
         if (HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) == 0L) hass.sync()
     }
 }

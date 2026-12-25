@@ -41,7 +41,17 @@ class HassSyncTest {
         }
     }
     private var alarms = listOf(alarm(1_800_000_000))
-    private val sync = HassSync({ alarms }, store, HassClient(), now = { 42 }, hint = { "A hint" })
+    private var now = 0L
+    private val log = mutableListOf<String>()
+    private val sync = HassSync(
+        { alarms },
+        store,
+        HassClient(),
+        { level, message, _ -> log += "$level $message" },
+        now = { now },
+        connection = { "Wi-Fi" },
+        hint = { "A hint" },
+    )
 
     private fun alarm(at: Long, entity: String = "") = Alarm(hour = 7, minute = 0, publish = true, entityId = entity, nextAt = at * 1000)
 
@@ -72,14 +82,18 @@ class HassSyncTest {
         store.save(HassConfig(server.url("/").toString(), " secret ", ALL))
     }
 
-    private fun run(test: Boolean = false) = runBlocking { sync.sync(test) }
+    /** A minute after the last time, unless it is to be [atOnce]. */
+    private fun run(test: Boolean = false, atOnce: Boolean = false) = runBlocking {
+        if (!atOnce) now += 60_000
+        sync.sync(test)
+    }
 
     private fun failed() = run() as HassResult.Failed
 
     @Test fun `sends the time like hassalarm does, and checks that it arrived`() {
         assertEquals(HassResult.Ok, run())
         assertEquals(listOf("""{"entity_id":"$ALL","timestamp":1800000000}"""), bodies)
-        assertEquals(mapOf(ALL to HassStatus(1_800_000_000, 42)), store.status.value)
+        assertEquals(mapOf(ALL to HassStatus(1_800_000_000, now)), store.status.value)
         assertEquals(2, server.requestCount)
     }
 
@@ -89,6 +103,74 @@ class HassSyncTest {
         assertEquals(1, bodies.size)
         run(test = true)
         assertEquals(2, bodies.size)
+    }
+
+    @Test fun `it looks if Home Assistant still has the time, but not again at the same moment`() {
+        run()
+        assertEquals(2, server.requestCount)
+        run(atOnce = true)
+        assertEquals(2, server.requestCount)
+        run()
+        assertEquals(3, server.requestCount)
+        run(atOnce = true)
+        assertEquals("also after a second look", 3, server.requestCount)
+        assertEquals(1, bodies.size)
+        assertEquals(HassStatus(1_800_000_000, now), store.status.value[ALL])
+        assertTrue(log.last(), log.last().startsWith("INFO $ALL: has ") && log.last().endsWith(", as it should (0 ms, Wi-Fi)"))
+        // Another time is sent at once.
+        alarms = listOf(alarm(1_900_000_000))
+        run(atOnce = true)
+        assertEquals(1_900_000_000L, home[ALL])
+    }
+
+    @Test fun `a failure at the same moment is not tried again, but still a failure`() {
+        answer = MockResponse(code = 502)
+        val first = run()
+        assertEquals(first, run(atOnce = true))
+        assertEquals(1, server.requestCount)
+        assertEquals(1, log.size)
+        run()
+        assertEquals(2, server.requestCount)
+        // With other settings it is another matter.
+        store.save(store.config.value.copy(skipAtOnce = false))
+        run(atOnce = true)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun `a time that was changed in Home Assistant is put right`() {
+        run()
+        home[ALL] = 1_600_000_000
+        assertEquals(HassResult.Ok, run())
+        assertEquals(1_800_000_000L, home[ALL])
+        assertEquals(listOf("INFO", "WARN", "INFO"), log.map { it.substringBefore(' ') })
+        assertTrue(log[1], log[1].endsWith("which this app didn't set"))
+    }
+
+    @Test fun `without contact it says so, but there is no hurry if Home Assistant had the time`() {
+        run()
+        val seen = now
+        answer = MockResponse(code = 502)
+        val result = failed()
+        assertTrue(result.retry)
+        assertFalse(result.pending)
+        assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready (HTTP 502). A hint"), store.status.value[ALL])
+        // With another time to send there is.
+        alarms = listOf(alarm(1_900_000_000))
+        assertTrue(failed().pending)
+        assertEquals(listOf("WARN", "ERROR"), log.takeLast(2).map { it.substringBefore(' ') })
+        answer = null
+        run()
+        assertEquals(null, store.status.value[ALL]?.error)
+    }
+
+    @Test fun `the token is never in the log`() {
+        run()
+        answer = MockResponse(code = 401)
+        run(test = true)
+        store.save(store.config.value.copy(token = "sec\nret"))
+        run(test = true)
+        assertEquals(3, log.size)
+        assertTrue(log.none { "secret" in it || "sec\n" in it })
     }
 
     @Test fun `a test works without any alarm`() {
@@ -186,13 +268,14 @@ class HassSyncTest {
 
     @Test fun `trouble that passes is tried again, and what was sent is remembered`() {
         run()
+        val seen = now
         alarms = listOf(alarm(1_900_000_000))
         answer = MockResponse(code = 502)
         assertTrue(failed().retry)
-        assertEquals(HassStatus(1_800_000_000, 42, "Home Assistant is not ready (HTTP 502). A hint"), store.status.value[ALL])
+        assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready (HTTP 502). A hint"), store.status.value[ALL])
         answer = null
         run()
-        assertEquals(HassStatus(1_900_000_000, 42), store.status.value[ALL])
+        assertEquals(HassStatus(1_900_000_000, now), store.status.value[ALL])
     }
 
     @Test fun `no contact is tried again`() {

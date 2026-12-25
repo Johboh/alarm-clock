@@ -3,6 +3,12 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
+## Unreleased
+
+- A log, under Settings: when alarms were set and rang, every contact with Home Assistant, and why the app was stopped
+- The house of an alarm is green when Home Assistant has it as the next alarm, yellow when it has another time, and red without contact. Tap it for the sensor and the log
+- The app looks if Home Assistant still has the right time, and puts it right if not
+
 ## 0.1.1
 
 - Home Assistant can skip the next alarm, for example when you are already up. See Skip button in the settings

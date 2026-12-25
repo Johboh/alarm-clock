@@ -69,8 +69,16 @@ one that you have installed on the phone yourself.
 
 ### 4. Turn it on for an alarm
 
-Open an alarm and turn on **Send as next alarm**. In the list it then has a house, which is coloured if this is the
-alarm that Home Assistant has now, and red if something went wrong. Tap the house to see the sensor.
+Open an alarm and turn on **Send as next alarm**. In the list it then has a house:
+
+| House | |
+| --- | --- |
+| Green | This is the next alarm, and Home Assistant has its time. |
+| Yellow | Home Assistant has another time: that of an earlier alarm, or this one is on its way. |
+| Red | Home Assistant could not be reached, or refused. |
+| Grey | The alarm is off. |
+
+Tap the house to see the sensor, what it has, and the [log](#log) of the contact with Home Assistant.
 
 An alarm can have a sensor of its own, for example `input_datetime.gym`. The others share the one in the settings,
 which has the first of their times.
@@ -84,6 +92,9 @@ which has the first of their times.
 - After you skip an alarm, the one that follows it. With **Skip in the sensor at once** off in the settings, the
   sensor keeps the skipped time until 90 seconds after it, so automations still run then.
 - `1970-01-01 00:00:01` (UTC) when no alarm is on, because a date and time helper can't be empty.
+
+The app looks what the sensor has whenever you open it, around every alarm, and every six hours. If somebody changed
+it there, or Home Assistant started with another time, the app puts it right.
 
 If Home Assistant can't be reached, the app tries again until it can, and the list says so.
 
@@ -179,6 +190,19 @@ and so also the alarms of this app. If you use both, give them different sensors
 
 What no app can do anything about: a phone that is off doesn't ring, and neither does an app after **Force stop** in
 Android's settings, until you open it again.
+
+## Log
+
+**Settings > Log** tells what happened in the last 14 days, to find out why an alarm was missed or a sensor was wrong:
+
+- Alarms: every change and the time that Android was told, when each rang and how late, at which volume, and how it
+  ended. Also those that were missed.
+- Home Assistant: every time that was sent or looked up, what went wrong, how long it took, over which network, and
+  what the skip button said.
+- App: restarts of the phone, updates, a new clock or time zone, why Android ended the app, such as a forced stop, and
+  the settings of the phone that are in the way of the alarms.
+
+It can show only the problems. The log stays on the phone, is not part of the backup, and never has the token in it.
 
 ## Backup
 

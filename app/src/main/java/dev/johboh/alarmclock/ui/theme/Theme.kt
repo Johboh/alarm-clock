@@ -1,6 +1,7 @@
 package dev.johboh.alarmclock.ui.theme
 
 import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -8,6 +9,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 
 private val light = lightColorScheme(
@@ -28,6 +30,12 @@ private val dark = darkColorScheme(
     secondaryContainer = Color(0xFF434659),
     onSecondaryContainer = Color(0xFFDFE1F9),
 )
+
+/** All is well, and not quite. A Material theme has a colour for errors only. */
+val ColorScheme.good: Color get() = if (isDark) Color(0xFF7FD68B) else Color(0xFF1B7A34)
+val ColorScheme.waiting: Color get() = if (isDark) Color(0xFFF2C94C) else Color(0xFFA87900)
+
+private val ColorScheme.isDark get() = surface.luminance() < 0.5f
 
 /** The wallpaper's colours from Android 12, the app's own on Android 11. */
 @Composable

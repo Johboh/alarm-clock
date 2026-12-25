@@ -33,7 +33,7 @@ class HassConfigTest {
         for (id in listOf("", "sensor.next_alarm", "input_datetime.", "input_datetime.a.b", "input_datetime.vägg")) assertFalse(id, HassConfig.isEntity(id))
     }
 
-    private val config = HassConfig(entityId = "input_datetime.all")
+    private val config = HassConfig("ha.lan", "token", entityId = "input_datetime.all")
 
     private fun alarm(nextAt: Long?, publish: Boolean = true, entity: String = "") =
         Alarm(hour = 7, minute = 0, enabled = nextAt != null, publish = publish, entityId = entity, nextAt = nextAt)
@@ -71,11 +71,36 @@ class HassConfigTest {
         val off = alarm(null)
         val other = alarm(500_000, publish = false)
         val all = listOf(first, second, own, off, other)
-        val status = mapOf("input_datetime.all" to HassStatus(sent = 1_000), "input_datetime.own" to HassStatus(sent = 9, error = "No"))
+        fun states(config: HassConfig, vararg status: Pair<String, HassStatus>) = all.map { publishState(it, all, config, mapOf(*status), now = 0) }
         assertEquals(
             listOf(PublishState.SENT, PublishState.LATER, PublishState.NOT_YET, PublishState.OFF, null),
-            all.map { publishState(it, all, config, status, now = 0) },
+            states(config, "input_datetime.all" to HassStatus(sent = 1_000), "input_datetime.own" to HassStatus(sent = 9)),
         )
+        // The time of the second, from before the first was set: that one isn't the next any more.
+        assertEquals(
+            listOf(PublishState.NOT_YET, PublishState.LATER),
+            states(config, "input_datetime.all" to HassStatus(sent = 2_000)).take(2),
+        )
+        // Without contact nobody knows, even if it had the right time.
+        assertEquals(
+            listOf(PublishState.FAILED, PublishState.FAILED, PublishState.NOT_YET, PublishState.OFF, null),
+            states(config, "input_datetime.all" to HassStatus(sent = 1_000, error = "No")),
+        )
+        assertEquals(
+            listOf(PublishState.FAILED, PublishState.FAILED, PublishState.FAILED, PublishState.OFF, null),
+            states(config.copy(token = ""), "input_datetime.all" to HassStatus(sent = 1_000)),
+        )
+    }
+
+    @Test fun `an error only matters where the time is wrong`() {
+        val alarms = listOf(alarm(1_000_000), alarm(3_000_000, entity = "input_datetime.own"))
+        val status = mapOf(
+            "input_datetime.all" to HassStatus(sent = 1_000, error = "No contact"),
+            "input_datetime.own" to HassStatus(sent = 9, error = "No such sensor"),
+            "input_datetime.old" to HassStatus(sent = 5, error = "No contact"),
+        )
+        assertEquals(listOf("No such sensor", "No contact"), publishErrors(alarms, config, status, now = 0))
+        assertEquals(emptyList<String>(), publishErrors(alarms, config, status - "input_datetime.own" - "input_datetime.old", now = 0))
     }
 
     @Test fun `the skip button can be typed in short`() {

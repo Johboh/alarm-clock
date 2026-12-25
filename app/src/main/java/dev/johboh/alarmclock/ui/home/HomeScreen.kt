@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,12 +59,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.hass.HassConfig
-import dev.johboh.alarmclock.hass.HassStatus
 import dev.johboh.alarmclock.hass.PublishState
+import dev.johboh.alarmclock.hass.publishErrors
 import dev.johboh.alarmclock.hass.publishState
-import dev.johboh.alarmclock.hass.publishedTo
 import dev.johboh.alarmclock.system.LocalNetwork
 import dev.johboh.alarmclock.system.SystemStatus
+import dev.johboh.alarmclock.ui.HassHouse
 import dev.johboh.alarmclock.ui.WarningCard
 import dev.johboh.alarmclock.ui.dayText
 import dev.johboh.alarmclock.ui.formatTime
@@ -78,7 +76,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> Unit, onOpenHass: () -> Unit) {
+fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> Unit, onOpenHass: () -> Unit, onOpenLog: (Long) -> Unit) {
     val context = LocalContext.current
     val viewModel = viewModel { HomeViewModel(context.applicationContext as Application) }
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
@@ -134,7 +132,9 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                     Warnings(status, hass.takeIf { list.any { alarm -> alarm.publish } }, onChanged = viewModel::refreshStatus)
                 }
             }
-            if (list.any { it.publish }) item(key = "hass") { HassWarning(hass, hassStatus, onOpenHass) }
+            if (list.any { it.publish }) item(key = "hass") {
+                HassWarning(hass, publishErrors(list, hass, hassStatus, now), onOpenHass)
+            }
             items(list, key = { it.id }) { alarm ->
                 fun move(by: Int): Boolean {
                     val ids = list.map { it.id }
@@ -156,15 +156,13 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
                         dragging = dragging,
                         alarm = alarm,
                         now = now,
-                        hass = publishState(alarm, list, hass, hassStatus, now)?.let { state ->
-                            val entity = alarm.publishedTo(hass)!!
-                            Badge(state, entity, failed = !hass.complete || hassStatus[entity]?.error != null)
-                        },
+                        hass = publishState(alarm, list, hass, hassStatus, now),
                         onClick = { onEdit(alarm.id) },
                         onEnabledChange = { viewModel.setEnabled(alarm, it) },
                         onCancelSnooze = { viewModel.cancelSnooze(alarm) },
                         onSkip = { viewModel.skip(alarm) },
                         onUnskip = { viewModel.unskip(alarm) },
+                        onOpenLog = { onOpenLog(alarm.id) },
                     )
                 }
             }
@@ -191,12 +189,13 @@ private fun AlarmCard(
     alarm: Alarm,
     now: Long,
     /** Null: it isn't for Home Assistant. */
-    hass: Badge?,
+    hass: PublishState?,
     onClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onCancelSnooze: () -> Unit,
     onSkip: () -> Unit,
     onUnskip: () -> Unit,
+    onOpenLog: () -> Unit,
     dragging: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -216,7 +215,7 @@ private fun AlarmCard(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(formatTime(context, alarm.hour, alarm.minute), style = MaterialTheme.typography.displaySmall)
-                        hass?.let { HassHouse(it, snoozed = alarm.snoozed) }
+                        hass?.let { IconButton(onClick = onOpenLog) { HassHouse(it) } }
                     }
                     val next = alarm.nextAt
                     val snoozedUntil = alarm.snoozedUntil
@@ -243,47 +242,9 @@ private fun AlarmCard(
     }
 }
 
-/** Whether Home Assistant has the time of an alarm, in which sensor, and whether sending it went wrong. */
-private data class Badge(val state: PublishState, val entity: String, val failed: Boolean)
-
-/** Marks an alarm that is for Home Assistant: coloured if it is the one that Home Assistant has now. Tapped, it tells the sensor. */
-@Composable
-private fun HassHouse(badge: Badge, snoozed: Boolean) {
-    val (state, entity, failed) = badge
-    var open by remember { mutableStateOf(false) }
-    val text = when (state) {
-        PublishState.SENT -> "Next alarm in Home Assistant"
-        // Without an error it is on its way.
-        PublishState.NOT_YET -> if (failed) "Not in Home Assistant" else "On its way to Home Assistant"
-        PublishState.LATER -> "Home Assistant, after an earlier alarm"
-        PublishState.OFF -> if (snoozed) "Home Assistant, but not the snooze" else "Home Assistant, when it is on"
-    }
-    IconButton(onClick = { open = true }) {
-        Icon(
-            Icons.Default.Home,
-            contentDescription = text,
-            tint = when {
-                state == PublishState.SENT -> MaterialTheme.colorScheme.primary
-                state == PublishState.NOT_YET && failed -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.outline
-            },
-        )
-    }
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            icon = { Icon(Icons.Default.Home, contentDescription = null) },
-            title = { Text(text) },
-            text = { Text("Sensor: $entity") },
-            confirmButton = { TextButton(onClick = { open = false }) { Text("OK") } },
-        )
-    }
-}
-
 /** Why Home Assistant doesn't have what it should. */
 @Composable
-private fun HassWarning(config: HassConfig, status: Map<String, HassStatus>, onOpenHass: () -> Unit) {
-    val errors = status.values.mapNotNull { it.error }.distinct()
+private fun HassWarning(config: HassConfig, errors: List<String>, onOpenHass: () -> Unit) {
     if (!config.complete) {
         WarningCard(
             "Home Assistant is not set up",

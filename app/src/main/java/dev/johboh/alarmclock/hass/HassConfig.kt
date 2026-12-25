@@ -69,11 +69,11 @@ data class HassConfig(
 /** What one helper in Home Assistant has, as far as the app knows. */
 @Serializable
 data class HassStatus(
-    /** The time it has, in epoch seconds ([NO_ALARM] when there is none), or null if it never got one. */
+    /** The time it has, in epoch seconds ([NO_ALARM] when there is none), or null if that is not known. */
     val sent: Long? = null,
-    /** When it got it, in epoch milliseconds. */
+    /** When Home Assistant said so last, in epoch milliseconds. */
     val sentAt: Long? = null,
-    /** Why it doesn't have the newest time. */
+    /** Why it could not be asked or set the last time. */
     val error: String? = null,
 )
 
@@ -106,14 +106,17 @@ fun timesToPublish(alarms: List<Alarm>, config: HassConfig, now: Long, known: Se
 
 /** What to tell the user about one alarm and Home Assistant. */
 enum class PublishState {
-    /** Home Assistant has the time of this alarm. */
+    /** This is the next alarm, and Home Assistant has its time. */
     SENT,
 
-    /** It is to get it: soon, or once what is wrong is put right. */
+    /** This is the next alarm, but Home Assistant has another time: it gets this one soon. */
     NOT_YET,
 
     /** Another alarm with the same helper rings first. */
     LATER,
+
+    /** The last contact with Home Assistant went wrong, so nobody knows what it has now. */
+    FAILED,
 
     /** The alarm is off, or only snoozed. */
     OFF,
@@ -130,10 +133,17 @@ fun publishState(
     val entity = alarm.publishedTo(config) ?: return null
     val time = alarm.publishedTime(config, now)?.div(1000) ?: return PublishState.OFF
     return when {
+        !config.complete || status[entity]?.error != null -> PublishState.FAILED
         time != timesToPublish(alarms, config, now)[entity] -> PublishState.LATER
         time == status[entity]?.sent -> PublishState.SENT
         else -> PublishState.NOT_YET
     }
+}
+
+/** What went wrong with helpers that don't have the time they should have. */
+fun publishErrors(alarms: List<Alarm>, config: HassConfig, status: Map<String, HassStatus>, now: Long): List<String> {
+    val times = timesToPublish(alarms, config, now)
+    return status.filter { (entity, has) -> has.sent != (times[entity] ?: NO_ALARM) }.mapNotNull { it.value.error }.distinct()
 }
 
 interface HassStore {

@@ -73,6 +73,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong(KEY_PRESSES_DONE, 0)
         set(value) = prefs.edit { putLong(KEY_PRESSES_DONE, value) }
 
+    /** Up to when it was logged why the app ended, see ProcessExits. */
+    var lastExitSeen: Long
+        get() = prefs.getLong(KEY_LAST_EXIT, 0)
+        set(value) = prefs.edit { putLong(KEY_LAST_EXIT, value) }
+
     private companion object {
         const val KEY_SNOOZE = "snooze_minutes"
         const val KEY_SILENCE = "silence_after_minutes"
@@ -81,5 +86,6 @@ class AppSettings(context: Context) {
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_LAST_RANG = "last_rang_at"
         const val KEY_PRESSES_DONE = "presses_done_until"
+        const val KEY_LAST_EXIT = "last_exit_seen"
     }
 }

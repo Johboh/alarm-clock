@@ -24,6 +24,7 @@ class HassSkipTest {
     private var alarms = listOf(alarm(seven))
     private var doneUntil = 0L
     private val skipped = mutableListOf<Alarm>()
+    private val log = mutableListOf<String>()
     private val store = object : HassStore {
         override val config = MutableStateFlow(HassConfig())
         override val status = MutableStateFlow(emptyMap<String, HassStatus>())
@@ -32,7 +33,7 @@ class HassSkipTest {
         }
         override fun setStatus(status: Map<String, HassStatus>) = Unit
     }
-    private val skip = HassSkip({ alarms }, store, HassClient(), { doneUntil }, { doneUntil = it }, { skipped += it }, { now })
+    private val skip = HassSkip({ alarms }, store, HassClient(), { doneUntil }, { doneUntil = it }, { skipped += it }, { level, message, _ -> log += "$level $message" }, { now })
 
     private fun ms(text: String) = Instant.parse(text).toEpochMilli()
     private fun alarm(at: Long?, publish: Boolean = true) =
@@ -41,6 +42,7 @@ class HassSkipTest {
     @Before fun start() = store.save(HassConfig(server.url("/").toString(), "secret", skipButton = "input_button.skip"))
 
     private fun check(state: String, test: Boolean = false): HassResult {
+        now += 10_000
         server.enqueue(MockResponse(code = 200, body = """{"entity_id": "input_button.skip", "state": "$state", "attributes": {}}"""))
         return runBlocking { skip.check(test) }
     }
@@ -67,6 +69,31 @@ class HassSkipTest {
         assertEquals(HassResult.Ok, check("unknown"))
         check("unavailable")
         assertTrue(skipped.isEmpty())
+        assertEquals("INFO input_button.skip: never pressed. 07:00 rings", log.last())
+    }
+
+    @Test fun `it does not ask twice at the same moment, but after a failure it does`() {
+        check("unknown")
+        runBlocking { skip.check() }
+        assertEquals(1, server.requestCount)
+        now += 60_000
+        repeat(2) {
+            server.enqueue(MockResponse(code = 502))
+            runBlocking { skip.check() }
+        }
+        assertEquals(3, server.requestCount)
+        // Hours before the alarm that is of no use.
+        alarms = listOf(alarm(seven + 5 * hour))
+        assertTrue(runBlocking { skip.check() } is HassResult.Failed)
+        assertEquals(3, server.requestCount)
+        assertTrue(log.last(), log.last().startsWith("WARN input_button.skip: could not be asked. "))
+    }
+
+    @Test fun `long before the alarm the same answer is logged once`() {
+        alarms = listOf(alarm(seven + 5 * hour))
+        repeat(3) { check("2026-12-24T07:05:00+00:00") }
+        assertEquals(3, server.requestCount)
+        assertEquals(1, log.size)
     }
 
     @Test fun `pressed just after the alarm of yesterday it does not skip that of today`() {

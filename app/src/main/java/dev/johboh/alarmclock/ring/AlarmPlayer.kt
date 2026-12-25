@@ -11,22 +11,24 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.util.Log
 import dev.johboh.alarmclock.R
 import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.alarm.SoundKind
+import dev.johboh.alarmclock.log.Logger
+import dev.johboh.alarmclock.log.error
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Plays an alarm over and over, at the alarm volume, and vibrates. If its sound can't be played it takes
  * the phone's alarm sound, and if that fails too, the beep that comes with the app. Main thread only.
  */
-class AlarmPlayer(private val context: Context, private val sounds: SoundStore, private val scope: CoroutineScope) {
+class AlarmPlayer(private val context: Context, private val sounds: SoundStore, private val scope: CoroutineScope, private val log: Logger) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -84,7 +86,7 @@ class AlarmPlayer(private val context: Context, private val sounds: SoundStore, 
                 next.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
                 next.isLooping = true
                 next.setOnErrorListener { failed, what, extra ->
-                    Log.w(TAG, "The sound stopped: $what/$extra")
+                    log.error("The sound stopped (error $what/$extra). Takes the next one")
                     if (player === failed) {
                         failed.release()
                         player = null
@@ -108,9 +110,11 @@ class AlarmPlayer(private val context: Context, private val sounds: SoundStore, 
                         next.setVolume(volume, volume)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e // stopped: whoever did that releases the player
             } catch (e: Exception) {
                 if (player !== next) return@launch // stopped while it was getting ready
-                Log.w(TAG, "Can't play the sound", e)
+                log.error("Can't play the sound. Takes the next one", e)
                 next.release()
                 player = null
                 play(rest, fadeIn)
@@ -125,7 +129,6 @@ class AlarmPlayer(private val context: Context, private val sounds: SoundStore, 
     private fun vibrate() = vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 500), 0), attributes)
 
     private companion object {
-        const val TAG = "AlarmClock"
         const val IN_CALL_VOLUME = 0.12f
         const val FADE_FROM = 0.1f
         const val FADE_MS = 30_000L

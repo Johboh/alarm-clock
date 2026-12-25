@@ -4,13 +4,18 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.util.Log
+import android.os.SystemClock
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.alarm.SoundKind
 import dev.johboh.alarmclock.container
+import dev.johboh.alarmclock.log.error
+import dev.johboh.alarmclock.log.logDuration
 import dev.johboh.alarmclock.system.Notifications
+import dev.johboh.alarmclock.system.SystemStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,9 +31,11 @@ import kotlinx.serialization.json.Json
 /** Runs while an alarm rings: the sound, the vibration, and the notification that opens [RingActivity]. */
 class RingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val player by lazy { AlarmPlayer(this, container.sounds, scope) }
+    private val player by lazy { AlarmPlayer(this, container.sounds, scope, log) }
+    private val log by lazy { container.log.alarms }
     private var timeout: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var startedAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,12 +68,16 @@ class RingService : Service() {
                 setReferenceCounted(false)
                 acquire(silenceAfter + 60_000)
             }
+        _ringing.value?.let { log.info("${it.logName}: another alarm takes over") }
         _ringing.value = alarm
+        startedAt = SystemClock.elapsedRealtime()
         player.start(alarm, settings.fadeIn)
+        logStart(alarm)
         timeout?.cancel()
         timeout = scope.launch {
             delay(silenceAfter)
             container.notifications.showUnanswered(alarm, settings.silenceAfterMinutes)
+            log.warn("${alarm.logName}: nobody answered")
             end(snooze = false)
         }
     }
@@ -76,17 +87,33 @@ class RingService : Service() {
         timeout?.cancel()
         player.stop()
         _ringing.value = null
-        if (!snooze) return finish()
+        if (!snooze) {
+            log.info("${alarm.logName}: ended after ${rangFor()}")
+            return finish()
+        }
         scope.launch {
             try {
                 container.alarms.snooze(alarm.id, container.settings.value.snoozeMinutes)?.let { container.notifications.showSnoozed(it) }
             } catch (e: Exception) {
-                Log.e("AlarmClock", "Could not snooze", e)
+                log.error("${alarm.logName}: could not snooze", e)
             }
             // Another alarm can have started in the meantime.
             if (_ringing.value == null) finish()
         }
     }
+
+    private fun logStart(alarm: Alarm) {
+        val audio = getSystemService(AudioManager::class.java)
+        val sound = when {
+            alarm.sound.kind == SoundKind.SILENT -> "without a sound"
+            else -> "at volume ${audio.getStreamVolume(AudioManager.STREAM_ALARM)} of ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}"
+        }
+        log.info("${alarm.logName}: the ringing has started, $sound")
+        val problems = SystemStatus.ringingProblems(this)
+        if (problems.isNotEmpty()) log.warn("${alarm.logName}: may not be heard or seen: ${problems.joinToString()}")
+    }
+
+    private fun rangFor() = logDuration(SystemClock.elapsedRealtime() - startedAt)
 
     private fun finish() {
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -95,6 +122,7 @@ class RingService : Service() {
 
     override fun onDestroy() {
         player.stop()
+        _ringing.value?.let { log.warn("${it.logName}: Android ended the ringing after ${rangFor()}") }
         _ringing.value = null
         wakeLock?.release()
         scope.cancel()

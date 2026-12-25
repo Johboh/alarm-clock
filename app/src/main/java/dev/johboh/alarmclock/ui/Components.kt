@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
@@ -23,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.johboh.alarmclock.hass.PublishState
+import dev.johboh.alarmclock.ui.theme.good
+import dev.johboh.alarmclock.ui.theme.waiting
 
 /** A problem that stops the alarms from working (or, when not [critical], something beside them), with fixes. */
 @Composable
@@ -56,6 +60,31 @@ fun WarningCard(
             }
         }
     }
+}
+
+/**
+ * Marks an alarm that is for Home Assistant. Green: Home Assistant has it as the next alarm. Yellow: it has another
+ * time. Red: it could not be asked or set. Grey: the alarm is off.
+ */
+@Composable
+fun HassHouse(state: PublishState, modifier: Modifier = Modifier) = Icon(
+    Icons.Default.Home,
+    contentDescription = hassText(state),
+    tint = when (state) {
+        PublishState.SENT -> MaterialTheme.colorScheme.good
+        PublishState.NOT_YET, PublishState.LATER -> MaterialTheme.colorScheme.waiting
+        PublishState.FAILED -> MaterialTheme.colorScheme.error
+        PublishState.OFF -> MaterialTheme.colorScheme.outline
+    },
+    modifier = modifier,
+)
+
+fun hassText(state: PublishState): String = when (state) {
+    PublishState.SENT -> "Home Assistant has this alarm"
+    PublishState.NOT_YET -> "Home Assistant doesn't have this alarm yet"
+    PublishState.LATER -> "Another alarm comes first"
+    PublishState.FAILED -> "Problem with Home Assistant"
+    PublishState.OFF -> "Not sent to Home Assistant now"
 }
 
 @Composable

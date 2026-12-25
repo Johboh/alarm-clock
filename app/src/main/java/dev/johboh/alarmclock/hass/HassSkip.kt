@@ -1,6 +1,9 @@
 package dev.johboh.alarmclock.hass
 
 import dev.johboh.alarmclock.alarm.Alarm
+import dev.johboh.alarmclock.log.Logger
+import dev.johboh.alarmclock.log.logTime
+import dev.johboh.alarmclock.log.logTimeExact
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -36,9 +39,13 @@ class HassSkip(
     private val doneUntil: () -> Long,
     private val setDoneUntil: (Long) -> Unit,
     private val skip: suspend (Alarm) -> Unit,
+    private val log: Logger = Logger.NONE,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
+    private var askedAt = 0L
+    private var lastResult: HassResult = HassResult.Ok
+    private var lastLine: String? = null
 
     /** With [test] it also asks when there is nothing to skip, to find out if the button is there. */
     suspend fun check(test: Boolean = false): HassResult = mutex.withLock {
@@ -47,14 +54,36 @@ class HassSkip(
         val next = nextPublished(alarms(), now())
         if (!test && (next == null || next.ringsAt!! - now() > SKIP_WINDOW_MS)) return HassResult.Ok
 
-        val answer = client.pressed(config, config.skipButton)
-        val press = answer.at ?: return answer.result
+        // Several things can ask for this at the same moment. Just before an alarm every try counts.
+        val soon = next != null && next.ringsAt!! - now() <= SKIP_CHECKS_MS.max() + 60_000
+        if (!test && now() - askedAt in 0..FRESH_MS && (lastResult == HassResult.Ok || !soon)) return lastResult
+
+        val button = config.skipButton
+        val (press, result) = client.pressed(config, button)
+        askedAt = now()
+        lastResult = result
+        if (result is HassResult.Failed) {
+            log.warn("$button: could not be asked. ${result.message}" + (next?.let { ". ${it.logName} rings unless it is asked in time" } ?: ""))
+            return result
+        }
         // With the alarms as they are now, after waiting for the answer.
-        skippedBy(press, alarms(), doneUntil(), now())?.let {
+        val skipped = press?.let { skippedBy(it, alarms(), doneUntil(), now()) }
+        if (skipped != null) {
+            log.info("$button: pressed ${logTimeExact(press)}. Skips ${skipped.logName}, ${logTime(skipped.ringsAt!!)}")
             // First, so that whatever happens it can't skip another one as well. The clocks may differ a little.
             setDoneUntil(maxOf(press, now()))
-            skip(it)
+            skip(skipped)
+        } else {
+            val line = "$button: " + (if (press == null) "never pressed" else "last pressed ${logTimeExact(press)}, which doesn't count now")
+            // The same answer is only of interest just before an alarm.
+            if (soon || line != lastLine) log.info(line + if (soon) ". ${next.logName} rings" else "")
+            lastLine = line
         }
-        answer.result
+        result
+    }
+
+    private companion object {
+        /** For so long the answer of Home Assistant counts. */
+        const val FRESH_MS = 5_000L
     }
 }

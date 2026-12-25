@@ -1,5 +1,9 @@
 package dev.johboh.alarmclock.alarm
 
+import dev.johboh.alarmclock.log.Logger
+import dev.johboh.alarmclock.log.logDuration
+import dev.johboh.alarmclock.log.logTime
+import dev.johboh.alarmclock.ui.repeatText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,6 +46,7 @@ class Alarms(
     private val store: AlarmStore,
     private val scheduler: AlarmScheduler,
     private val events: AlarmEvents,
+    private val log: Logger = Logger.NONE,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     private val mutex = Mutex()
@@ -61,11 +66,17 @@ class Alarms(
         if (before == null) {
             val last = store.all().maxOfOrNull { it.position } ?: 0
             val planned = alarm.copy(position = last + 1).planned()
-            planned.copy(id = store.insert(planned)).also { scheduler.follow(it) }
+            planned.copy(id = store.insert(planned)).also {
+                scheduler.follow(it)
+                log.info("${it.logName}: added. ${it.settings()}")
+            }
         } else {
             val sameTimes = before.hour == alarm.hour && before.minute == alarm.minute && before.days == alarm.days
             val skipped = before.skippedAt.takeIf { sameTimes && before.enabled }
-            alarm.copy(position = before.position).planned(skipped).also { put(it) }
+            alarm.copy(position = before.position).planned(skipped).also {
+                put(it)
+                log.info((if (before.logName == it.logName) "" else "${before.logName} is now ") + "${it.logName}: saved. ${it.settings()}")
+            }
         }
     }
 
@@ -84,24 +95,37 @@ class Alarms(
     suspend fun skip(id: Long, at: Long): Alarm? = change(byUser = true) {
         val alarm = store.get(id)?.takeIf { it.enabled && it.nextAt == at && !it.isSkipping(now().ms()) }
         when {
-            alarm == null -> null
-            alarm.repeats -> alarm.copy(skippedAt = at).scheduled(now()).also { put(it) }
-            else -> alarm.copy(enabled = false).planned().also { put(it) }
+            alarm == null -> null.also { log.warn("Nothing to skip: no alarm rings next at ${logTime(at)} any more") }
+            alarm.repeats -> alarm.copy(skippedAt = at).scheduled(now()).also {
+                put(it)
+                log.info("${it.logName}: skips ${logTime(at)}. ${it.rings()}")
+            }
+            else -> alarm.copy(enabled = false).planned().also {
+                put(it)
+                log.info("${it.logName}: skipped, and so off, as it was for once")
+            }
         }
     }
 
     /** Rings at the skipped time after all. */
     suspend fun unskip(id: Long): Alarm? = change(byUser = true) {
-        store.get(id)?.takeIf { it.isSkipping(now().ms()) }?.copy(skippedAt = null)?.scheduled(now())?.also { put(it) }
+        store.get(id)?.takeIf { it.isSkipping(now().ms()) }?.copy(skippedAt = null)?.scheduled(now())?.also {
+            put(it)
+            log.info("${it.logName}: not skipped after all. ${it.rings()}")
+        }
     }
 
     suspend fun delete(id: Long) = change(byUser = true) {
+        store.get(id)?.let { log.info("${it.logName}: deleted") }
         store.delete(id)
         scheduler.cancel(id)
     }
 
     suspend fun setEnabled(id: Long, enabled: Boolean): Alarm? = change(byUser = true) {
-        store.get(id)?.copy(enabled = enabled)?.planned()?.also { put(it) }
+        store.get(id)?.copy(enabled = enabled)?.planned()?.also {
+            put(it)
+            log.info("${it.logName}: turned ${if (enabled) "on. ${it.rings()}" else "off"}")
+        }
     }
 
     /**
@@ -110,19 +134,30 @@ class Alarms(
      */
     suspend fun fire(id: Long) = change(byUser = false) {
         val alarm = store.get(id)
-        // Android's alarm is used up. If it came much too early, it has to be set again.
-        if (alarm != null && !ringIfDue(alarm, now())) scheduler.follow(alarm)
+        if (alarm == null) {
+            log.warn("Android started an alarm that was deleted")
+        } else if (!ringIfDue(alarm, now())) {
+            // Android's alarm is used up. If it came much too early, it has to be set again.
+            scheduler.follow(alarm)
+            log.warn("${alarm.logName}: Android started it, but it isn't time. ${alarm.rings()}")
+        }
     }
 
     /** Rings again in [minutes]. Returns the alarm, or null if it was deleted while it rang. */
     suspend fun snooze(id: Long, minutes: Int): Alarm? = change(byUser = false) {
         val until = now().plusMinutes(minutes.toLong()).ms()
-        store.get(id)?.copy(enabled = true, snoozedUntil = until)?.also { put(it) }
+        store.get(id)?.copy(enabled = true, snoozedUntil = until)?.also {
+            put(it)
+            log.info("${it.logName}: snoozed until ${logTime(until)}")
+        }
     }
 
     /** Ends a snooze: the alarm rings at its next ordinary time, or was for once and is done. */
     suspend fun cancelSnooze(id: Long): Alarm? = change(byUser = false) {
-        store.get(id)?.takeIf { it.snoozed }?.done(now())?.also { put(it) }
+        store.get(id)?.takeIf { it.snoozed }?.done(now())?.also {
+            put(it)
+            log.info("${it.logName}: snooze ended. ${it.rings()}")
+        }
     }
 
     /**
@@ -142,6 +177,12 @@ class Alarms(
                 else -> put(alarm.scheduled(now))
             }
         }
+        val on = store.all().filter { it.ringsAt != null }
+        val next = on.minByOrNull { it.ringsAt!! }
+        log.info(
+            (if (restored) "The alarms came back from a backup. " else "") +
+                if (next == null) "No alarm is on" else "Set again: ${on.size} ${if (on.size == 1) "alarm" else "alarms"}. Next: ${next.logName}, ${logTime(next.ringsAt!!)}",
+        )
     }
 
     /** False when [alarm] is not due yet. */
@@ -152,9 +193,26 @@ class Alarms(
         // Before the noise: if anything fails after this, the next one is safe. Counted from the time it was
         // due, or one that came a moment early would ring twice.
         put(alarm.done(if (late < 0) Instant.ofEpochMilli(at).atZone(now.zone) else now))
-        if (late <= RING_LATE_MS) events.ring(alarm) else events.missed(alarm, at)
+        val snoozed = if (alarm.snoozed) ", after a snooze" else ""
+        if (late <= RING_LATE_MS) {
+            events.ring(alarm)
+            if (late < LATE_MS) {
+                log.info("${alarm.logName}: rings$snoozed, ${logDuration(late.coerceAtLeast(0))} after its time")
+            } else {
+                log.warn("${alarm.logName}: rings ${logDuration(late)} late$snoozed. It was set for ${logTime(at)}")
+            }
+        } else {
+            events.missed(alarm, at)
+            log.error("${alarm.logName}: missed. It was set for ${logTime(at)}, ${logDuration(late)} ago. The phone was off, its clock was changed, or the app was stopped")
+        }
         return true
     }
+
+    /** For the log: what it is set to. */
+    private fun Alarm.settings(): String =
+        repeatText(days) + (if (publish) ", for Home Assistant" + (if (entityId.isBlank()) "" else " ($entityId)") else "") + ". " + rings()
+
+    private fun Alarm.rings(): String = ringsAt?.let { "Rings ${logTime(it)}" } ?: "It is off"
 
     /** As it is after ringing: waiting for its next day, or off. */
     private fun Alarm.done(now: ZonedDateTime): Alarm =
@@ -194,5 +252,8 @@ class Alarms(
 
         /** Android's clocks don't agree to the millisecond. */
         const val EARLY_MS = 2_000L
+
+        /** From here on the log calls it late. */
+        const val LATE_MS = 5_000L
     }
 }
