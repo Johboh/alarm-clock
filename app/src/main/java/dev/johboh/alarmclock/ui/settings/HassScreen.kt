@@ -145,8 +145,9 @@ fun HassScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "The app sets a date and time sensor to your next alarm. Two more are for skipping. Make them in Home Assistant under Settings, " +
-                    "Devices & services, Helpers: \"Date and/or time\", with both date and time.",
+                "The app can tell Home Assistant when your next alarm rings, and Home Assistant can skip an alarm for you. Both use date and " +
+                    "time sensors that you create in Home Assistant: go to Settings, Devices & services, Helpers, and add a \"Date and/or " +
+                    "time\" helper with both date and time.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             val url = form.url
@@ -160,9 +161,9 @@ fun HassScreen(onBack: () -> Unit) {
                 supportingText = {
                     Text(
                         when {
-                            form.address.isBlank() -> "Without http:// or a port it is http, port 8123."
-                            url == null -> "This is not an address"
-                            !url.isHttps && !LocalNetwork.isLocal(url.toString()) -> "$url is not encrypted: others can read what is sent. Use https://"
+                            form.address.isBlank() -> "If you leave out http:// and the port, the app uses http and port 8123."
+                            url == null -> "This doesn't look like an address"
+                            !url.isHttps && !LocalNetwork.isLocal(url.toString()) -> "The connection to $url is not encrypted, so others may be able to read what is sent. Use https:// instead."
                             else -> url.toString()
                         },
                     )
@@ -176,7 +177,7 @@ fun HassScreen(onBack: () -> Unit) {
                 value = form.token,
                 onValueChange = { value -> viewModel.update { it.copy(token = value) } },
                 label = { Text("Long-lived access token") },
-                supportingText = { Text("Made on your profile page in Home Assistant, under Security.") },
+                supportingText = { Text("You create one in Home Assistant: open your profile, and then Security.") },
                 trailingIcon = { TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") } },
                 visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
@@ -186,13 +187,13 @@ fun HassScreen(onBack: () -> Unit) {
             OutlinedTextField(
                 value = form.entityId,
                 onValueChange = { value -> viewModel.update { it.copy(entityId = value) } },
-                label = { Text("Sensor: next alarm") },
+                label = { Text("Sensor for the next alarm") },
                 supportingText = {
                     Text(
                         if (HassConfig.isEntity(entity)) {
-                            "$entity, for every alarm that has no sensor of its own"
+                            "The app sets $entity to the time of your next alarm. An alarm can also have a sensor of its own."
                         } else {
-                            "A date and time sensor, such as ${HassConfig.DEFAULT_ENTITY}"
+                            "This has to be a date and time sensor, for example ${HassConfig.DEFAULT_ENTITY}"
                         },
                     )
                 },
@@ -202,46 +203,50 @@ fun HassScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             OptionalSensor(
-                label = "Sensor: skip alarm at",
+                label = "Sensor for skipping an alarm",
                 value = form.skipEntityId,
                 onChange = { value -> viewModel.update { it.copy(skipEntityId = value) } },
                 example = HassConfig.DEFAULT_SKIP_ENTITY,
                 others = listOf(entity, ids.skippedEntityId),
-                text = "Home Assistant sets it to the time of an alarm to skip that one. The app looks there 2 minutes before an alarm, " +
-                    "and again just before it.",
-                without = "Without it Home Assistant can't skip an alarm.",
+                text = "When Home Assistant sets it to the time of an alarm, that alarm is skipped. The app checks this 2 minutes before an " +
+                    "alarm, and again just before it rings.",
+                without = "Fill this in if you want Home Assistant to be able to skip an alarm.",
             )
             OptionalSensor(
-                label = "Sensor: skipped alarm",
+                label = "Sensor for the skipped alarm",
                 value = form.skippedEntityId,
                 onChange = { value -> viewModel.update { it.copy(skippedEntityId = value) } },
                 example = HassConfig.DEFAULT_SKIPPED_ENTITY,
                 others = listOf(entity, ids.skipEntityId),
-                text = "The app sets it to the time of an alarm that is skipped, here or by Home Assistant.",
-                without = "Without it Home Assistant isn't told what is skipped.",
+                text = "When an alarm is skipped, by you or by Home Assistant, the app sets it to the time of that alarm.",
+                without = "Fill this in if you want Home Assistant to know which alarm was skipped.",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = viewModel::saveAndTest,
                     enabled = ids.complete && ids.skippingOk && url != null && !viewModel.working,
                 ) {
-                    Text(if (viewModel.working) "Sending…" else "Save and send")
+                    Text(if (viewModel.working) "Testing…" else "Save and test")
                 }
-                if (form != HassConfig()) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove") }
+                if (form != HassConfig()) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove connection") }
             }
             LaunchedEffect(viewModel.result) { if (viewModel.result != null) scroll.animateScrollTo(scroll.maxValue) }
             when (val result = viewModel.result) {
                 null -> {}
                 is HassResult.Failed -> Text(
-                    result.message + if (result.retry) ". The app goes on trying." else ".",
+                    result.message + if (result.retry) ". The app will keep trying." else ".",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
                 else -> Text(
-                    "Home Assistant has it: " + when (val sent = status[form.entityId]?.sent) {
-                        null, NO_ALARM -> "no alarm."
-                        else -> formatDayAndTime(context, sent * 1000) + "."
-                    } + if (viewModel.missing.isEmpty()) "" else " It doesn't have ${viewModel.missing.joinToString(" or ")} yet. The rest works without.",
+                    "The connection works. " + when (val sent = status[form.entityId]?.sent) {
+                        null, NO_ALARM -> "There is no alarm to tell Home Assistant about right now."
+                        else -> "Home Assistant knows about the alarm that rings ${formatDayAndTime(context, sent * 1000)}."
+                    } + if (viewModel.missing.isEmpty()) {
+                        ""
+                    } else {
+                        " It doesn't have ${viewModel.missing.joinToString(" or ")} yet, but you only need that for skipping alarms."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -273,10 +278,10 @@ private fun OptionalSensor(
         supportingText = {
             Text(
                 when {
-                    id.isEmpty() -> "$without For example $example"
-                    taken -> "Every sensor has to be another one"
-                    ok -> "$id. $text"
-                    else -> "A date and time sensor, such as $example"
+                    id.isEmpty() -> "$without For example: $example"
+                    taken -> "This sensor is already used for something else. Choose another one."
+                    ok -> "The app uses $id. $text"
+                    else -> "This has to be a date and time sensor, for example $example"
                 },
             )
         },

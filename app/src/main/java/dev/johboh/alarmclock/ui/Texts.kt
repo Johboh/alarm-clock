@@ -57,15 +57,15 @@ fun dayText(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String 
 }
 
 /**
- * When an alarm rings next and what it leaves out: "Tomorrow", "skips tomorrow and Sat 26 Dec, then Sun 27 Dec", or
- * "Tomorrow, skips Sat 26 Dec". [skipped] is in order.
+ * When an alarm rings next and what it leaves out: "Tomorrow", "skipping tomorrow and Sat 26 Dec, rings next Sun 27 Dec",
+ * or "Tomorrow, but skipping Sat 26 Dec". [skipped] is in order.
  */
 fun nextText(next: Long, skipped: List<Long>, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     fun days(times: List<Long>) = times.map { inSentence(dayText(it, now, zone)) }
         .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString() + " and " + it.last() }
     val (before, after) = skipped.partition { it < next }
     val day = dayText(next, now, zone)
-    return (if (before.isEmpty()) day else "skips ${days(before)}, then ${inSentence(day)}") + if (after.isEmpty()) "" else ", skips ${days(after)}"
+    return (if (before.isEmpty()) day else "skipping ${days(before)}, rings next ${inSentence(day)}") + if (after.isEmpty()) "" else ", but skipping ${days(after)}"
 }
 
 /** "today", but "Mon 28 Dec". */

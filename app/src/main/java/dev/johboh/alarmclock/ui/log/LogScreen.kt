@@ -120,7 +120,7 @@ fun LogScreen(alarmId: Long, onOpenHass: () -> Unit, onBack: () -> Unit) {
             if (shown.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        if (filter.problemsOnly) "No problems in the last ${EventLog.KEEP_DAYS} days." else "Nothing yet.",
+                        if (filter.problemsOnly) "There were no problems in the last ${EventLog.KEEP_DAYS} days." else "Nothing has happened yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
@@ -146,21 +146,21 @@ private fun HassCard(hass: HassOfAlarm, onOpenHass: () -> Unit) {
             }
             Text("Sensor: ${hass.entity}", style = MaterialTheme.typography.bodyMedium)
             Text(sensorText(context, hass.status, failed = hass.state == PublishState.FAILED), style = MaterialTheme.typography.bodyMedium)
-            val error = hass.status.error ?: "Home Assistant is not set up".takeIf { hass.state == PublishState.FAILED }
+            val error = hass.status.error ?: "You haven't set up Home Assistant yet".takeIf { hass.state == PublishState.FAILED }
             error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onOpenHass, modifier = Modifier.align(Alignment.End)) { Text("Settings") }
+            TextButton(onClick = onOpenHass, modifier = Modifier.align(Alignment.End)) { Text("Home Assistant settings") }
         }
     }
 }
 
-/** "It has: tomorrow 06:45", and when that was. */
+/** "It is set to tomorrow 06:45", and when that was. */
 private fun sensorText(context: Context, status: HassStatus, failed: Boolean): String {
     val time = when (val sent = status.sent) {
-        null -> return "What it has is not known"
-        NO_ALARM -> "no alarm"
+        null -> return "The app doesn't know yet what it is set to"
+        NO_ALARM -> "\"no alarm\""
         else -> formatDayAndTime(context, sent * 1000)
     }
-    return (if (failed) "It had: " else "It has: ") + time + (status.sentAt?.let { ", seen ${formatDayAndTime(context, it)}" } ?: "")
+    return (if (failed) "It was last set to " else "It is set to ") + time + (status.sentAt?.let { " (checked ${formatDayAndTime(context, it)})" } ?: "")
 }
 
 @Composable

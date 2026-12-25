@@ -100,7 +100,7 @@ class Updates(
     private fun offer(release: Release?, asked: Boolean): String {
         if (release == null || release.packageName != app.packageName || release.versionCode <= app.versionCode) {
             _state.update { it.copy(available = null, prompt = false) }
-            return if (release == null) "No update found on GitHub" else "Up to date"
+            return if (release == null) "There is no update on GitHub" else "You have the latest version"
         }
         val putOff = later?.let { it.versionCode == release.versionCode && !isPast(it.at, LATER_MS) } ?: false
         _state.update {
@@ -152,7 +152,7 @@ class Updates(
     }
 
     private fun InstallEvent.text(): String = when (this) {
-        InstallEvent.Confirming -> "Confirm the update in Android's dialog"
+        InstallEvent.Confirming -> "Android asks you to confirm the update"
         InstallEvent.NeedsPermission -> "Allow Alarm Clock to install apps, then tap Update again"
         InstallEvent.Cancelled -> "The update was cancelled"
         is InstallEvent.Failed -> "The update failed: $message"

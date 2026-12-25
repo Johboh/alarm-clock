@@ -38,7 +38,7 @@ fun UpdateDialog(updates: Updates) {
                 Text("Alarm Clock ${release.versionName} is available. You have ${updates.currentVersion}.")
                 if (release.changes.isNotEmpty()) WhatsNew(release.changes)
                 Text(
-                    "The app closes to update. Your alarms are kept, and go on ringing.",
+                    "The app closes while it updates. You keep all your alarms, and they will still ring.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -86,7 +86,7 @@ fun VersionSetting(updates: Updates, modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f)) {
             Text("Version ${updates.currentVersion}", style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (updates.supported) state.status ?: "Updates come from GitHub" else "Only the release app updates itself",
+                if (updates.supported) state.status ?: "Updates are downloaded from GitHub" else "Only the released app can update itself",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

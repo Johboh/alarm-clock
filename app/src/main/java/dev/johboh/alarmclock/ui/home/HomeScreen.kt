@@ -177,9 +177,9 @@ private fun Next(alarms: List<Alarm>, now: Long) {
     val next = alarms.mapNotNull { it.ringsAt }.minOrNull()
     Text(
         when {
-            alarms.isEmpty() -> "No alarms yet"
-            next == null -> "All alarms are off"
-            else -> "Next alarm ${untilText(next - now)}"
+            alarms.isEmpty() -> "You have no alarms yet"
+            next == null -> "All your alarms are off"
+            else -> "Your next alarm rings ${untilText(next - now)}"
         },
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(vertical = 8.dp),
@@ -236,12 +236,12 @@ private fun AlarmCard(
                     Switch(checked = alarm.enabled, onCheckedChange = onEnabledChange)
                     when {
                         before.isNotEmpty() -> TextButton(onClick = { onUnskip(before.first()) }) { Text("Don't skip") }
-                        alarm.enabled && alarm.repeats && !alarm.snoozed -> TextButton(onClick = onSkip) { Text("Skip next") }
+                        alarm.enabled && alarm.repeats && !alarm.snoozed -> TextButton(onClick = onSkip) { Text("Skip next time") }
                     }
                 }
             }
             for (at in later) TextButton(onClick = { onUnskip(at) }) { Text("Don't skip ${inSentence(dayText(at, now))}") }
-            if (alarm.snoozed) TextButton(onClick = onCancelSnooze) { Text("Dismiss the snooze") }
+            if (alarm.snoozed) TextButton(onClick = onCancelSnooze) { Text("Dismiss this alarm") }
         }
     }
 }
@@ -251,13 +251,13 @@ private fun AlarmCard(
 private fun HassWarning(config: HassConfig, errors: List<String>, onOpenHass: () -> Unit) {
     if (!config.complete) {
         WarningCard(
-            "Home Assistant is not set up",
-            "An alarm is to be sent to Home Assistant, but the app doesn't know where that is.",
+            "Home Assistant is not set up yet",
+            "You have an alarm that Home Assistant should know about, but the app doesn't know how to reach it.",
             critical = false,
         ) { TextButton(onClick = onOpenHass) { Text("Set up") } }
     } else if (errors.isNotEmpty()) {
-        WarningCard("Home Assistant doesn't have every alarm", errors.joinToString("\n"), critical = false) {
-            TextButton(onClick = onOpenHass) { Text("Open") }
+        WarningCard("Home Assistant doesn't know about all your alarms", errors.joinToString("\n"), critical = false) {
+            TextButton(onClick = onOpenHass) { Text("Open settings") }
         }
     }
 }
@@ -282,57 +282,58 @@ private fun Warnings(status: SystemStatus, hass: HassConfig?, onChanged: () -> U
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!status.exactAlarms) {
-            WarningCard("Alarms can be late", "Android doesn't let the app ring at the exact time. Allow \"Alarms & reminders\".") {
-                TextButton(onClick = { open(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) }) { Text("Open") }
+            WarningCard("Your alarms may ring too late", "Android doesn't let the app ring at the exact time. To fix this, allow \"Alarms & reminders\".") {
+                TextButton(onClick = { open(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) }) { Text("Open settings") }
             }
         }
         if (!status.notifications) {
-            WarningCard("Notifications are off", "An alarm still sounds, but there is no Snooze or Dismiss to be seen until you open the app.") {
+            WarningCard("Notifications are turned off", "You will still hear your alarms, but you have to open the app to snooze or dismiss them.") {
                 TextButton(onClick = { request(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow") }
             }
         } else if (!status.fullScreen) {
-            WarningCard("No alarm over the lock screen", "Allow full screen notifications to see Snooze and Dismiss without unlocking the phone.") {
-                TextButton(onClick = { open(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT) }) { Text("Open") }
+            WarningCard("Alarms can't be shown on the lock screen", "Allow full screen notifications for the app. If you don't want to see your alarms there, you can turn that off in the settings.") {
+                TextButton(onClick = { open(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT) }) { Text("Open settings") }
             }
         }
         if (!status.alarmVolumeOn) {
-            WarningCard("The alarm volume is off", "Alarms are silent until you turn it up.") {
+            WarningCard("The alarm volume is turned all the way down", "You won't hear your alarms until you turn it up.") {
                 TextButton(onClick = {
                     context.getSystemService(AudioManager::class.java)
                         .adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
                     onChanged()
-                }) { Text("Turn up") }
+                }) { Text("Turn it up") }
             }
         }
         if (status.totalSilence) {
-            WarningCard("Do not disturb is on total silence", "It silences alarms too. Turn it off, or choose \"Alarms only\".") {
-                TextButton(onClick = { open(Intent(Settings.ACTION_SOUND_SETTINGS)) }) { Text("Open") }
+            WarningCard("Do not disturb is blocking your alarms", "It is set to total silence, so you won't hear your alarms. Turn it off, or choose \"Alarms only\".") {
+                TextButton(onClick = { open(Intent(Settings.ACTION_SOUND_SETTINGS)) }) { Text("Open settings") }
             }
         }
         if (status.hibernationEnabled) {
             WarningCard(
-                "The app may be paused when unused",
-                "Android pauses apps that haven't been opened for a few months, and then no alarm rings. " +
-                    "Turn off \"Pause app activity if unused\".",
+                "Android may pause the app",
+                "If you don't open the app for a few months, Android pauses it and your alarms stop ringing. " +
+                    "To prevent that, turn off \"Pause app activity if unused\".",
             ) {
                 TextButton(onClick = {
                     // Must be started for result.
                     open(IntentCompat.createManageUnusedAppRestrictionsIntent(context, context.packageName))
-                }) { Text("Open") }
+                }) { Text("Open settings") }
             }
         }
         if (!status.ignoringBatteryOptimizations) {
             WarningCard(
-                "Battery optimization is on",
-                "Some phones stop apps to save battery, and their alarms with them. It also delays what is sent to Home Assistant.",
+                "Android may stop the app to save battery",
+                "On some phones that stops the alarms too, and Home Assistant can be told too late. Allow the app to run in the background to " +
+                    "prevent that.",
             ) {
                 TextButton(onClick = { open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) }) { Text("Allow") }
             }
         }
         if (status.localNetwork == false && hass?.url?.let { LocalNetwork.isLocal(it.toString()) } == true) {
             WarningCard(
-                "Local network access",
-                "Home Assistant is on your home network. Android has to allow the app to reach it.",
+                "The app can't reach your home network",
+                "That is where your Home Assistant is, and Android needs your permission before the app can connect to it.",
                 critical = false,
             ) {
                 TextButton(onClick = { request(Manifest.permission.ACCESS_LOCAL_NETWORK) }) { Text("Allow") }

@@ -113,7 +113,7 @@ class HassSyncTest {
         val result = failed()
         assertTrue(result.retry)
         assertFalse(result.pending)
-        assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready (HTTP 502). A hint"), store.status.value[ALL])
+        assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready yet (HTTP 502). A hint"), store.status.value[ALL])
         // With another time to send there is.
         alarms = listOf(alarm(1_900_000_000))
         assertTrue(failed().pending)
@@ -183,9 +183,9 @@ class HassSyncTest {
     @Test fun `one sensor that fails does not stop the others`() {
         home -= OWN
         alarms = listOf(alarm(1_700_000_000, OWN), alarm(1_800_000_000))
-        assertEquals(HassResult.Failed("Home Assistant has no $OWN", retry = false), run())
+        assertEquals(HassResult.Failed("Home Assistant has no sensor called $OWN", retry = false), run())
         assertEquals(1_800_000_000L, home[ALL])
-        assertEquals("Home Assistant has no $OWN", store.status.value[OWN]?.error)
+        assertEquals("Home Assistant has no sensor called $OWN", store.status.value[OWN]?.error)
         home[OWN] = null
         assertEquals(HassResult.Ok, run())
         assertEquals(1_700_000_000L, home[OWN])
@@ -208,22 +208,22 @@ class HassSyncTest {
         fake.hasTime = false
         assertTrue(failed().message.contains("both date and time"))
         store.save(store.config.value.copy(token = "wrong"))
-        assertEquals(HassResult.Failed("Home Assistant does not accept the token", retry = false), run())
+        assertEquals(HassResult.Failed("Home Assistant does not accept the access token", retry = false), run())
         store.save(store.config.value.copy(token = "sec\nret"))
         assertFalse(failed().retry)
     }
 
     @Test fun `a redirect is not followed, but explained`() {
         fake.answer = MockResponse.Builder().code(301).setHeader("Location", "https://ha.example.com/api/").build()
-        assertEquals(HassResult.Failed("Home Assistant has moved to https://ha.example.com: use that address", retry = false), run())
+        assertEquals(HassResult.Failed("Home Assistant has moved to https://ha.example.com. Use that address instead", retry = false), run())
         assertEquals(1, server.requestCount)
     }
 
     @Test fun `something else at the address`() {
         fake.answer = MockResponse(code = 200, body = "<html>Welcome</html>")
-        assertTrue(failed().message.contains("is not from Home Assistant"))
+        assertTrue(failed().message.contains("doesn't seem to be Home Assistant"))
         fake.answer = MockResponse(code = 200, body = "[]")
-        assertTrue(failed().message.contains("is not from Home Assistant"))
+        assertTrue(failed().message.contains("doesn't seem to be Home Assistant"))
     }
 
     @Test fun `trouble that passes is tried again, and what was sent is remembered`() {
@@ -232,7 +232,7 @@ class HassSyncTest {
         alarms = listOf(alarm(1_900_000_000))
         fake.answer = MockResponse(code = 502)
         assertTrue(failed().retry)
-        assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready (HTTP 502). A hint"), store.status.value[ALL])
+        assertEquals(HassStatus(1_800_000_000, seen, "Home Assistant is not ready yet (HTTP 502). A hint"), store.status.value[ALL])
         fake.answer = null
         run()
         assertEquals(HassStatus(1_900_000_000, now), store.status.value[ALL])
@@ -242,7 +242,7 @@ class HassSyncTest {
         server.close()
         val result = failed()
         assertTrue(result.retry)
-        assertTrue(result.message, result.message.startsWith("No contact with Home Assistant at http://"))
+        assertTrue(result.message, result.message.startsWith("Could not reach Home Assistant at http://"))
         assertTrue(result.message.endsWith(". A hint"))
     }
 }

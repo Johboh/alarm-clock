@@ -50,9 +50,9 @@ class TextsTest {
     @Test fun `what is skipped`() {
         fun text(next: String, vararg skipped: String) = nextText(ms(next), skipped.map(::ms), now, zone)
         assertEquals("Tomorrow", text("2026-12-25T07:00"))
-        assertEquals("skips tomorrow, then Mon 28 Dec", text("2026-12-28T07:00", "2026-12-25T07:00"))
-        assertEquals("skips tomorrow and Sat 26 Dec, then Sun 27 Dec", text("2026-12-27T07:00", "2026-12-25T07:00", "2026-12-26T07:00"))
-        assertEquals("Tomorrow, skips Sun 27 Dec", text("2026-12-25T07:00", "2026-12-27T07:00"))
-        assertEquals("skips tomorrow, then Sat 26 Dec, skips Sun 27 Dec", text("2026-12-26T07:00", "2026-12-25T07:00", "2026-12-27T07:00"))
+        assertEquals("skipping tomorrow, rings next Mon 28 Dec", text("2026-12-28T07:00", "2026-12-25T07:00"))
+        assertEquals("skipping tomorrow and Sat 26 Dec, rings next Sun 27 Dec", text("2026-12-27T07:00", "2026-12-25T07:00", "2026-12-26T07:00"))
+        assertEquals("Tomorrow, but skipping Sun 27 Dec", text("2026-12-25T07:00", "2026-12-27T07:00"))
+        assertEquals("skipping tomorrow, rings next Sat 26 Dec, but skipping Sun 27 Dec", text("2026-12-26T07:00", "2026-12-25T07:00", "2026-12-27T07:00"))
     }
 }

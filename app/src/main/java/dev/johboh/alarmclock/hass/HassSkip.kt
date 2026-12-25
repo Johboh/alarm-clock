@@ -82,7 +82,7 @@ class HassSkip(
         val published = alarms().filter { it.publish }
         if (entity in config.nextEntities(published)) {
             // It would skip every alarm that is sent.
-            val message = "$entity gets the time of the next alarm. The one for skipping has to be another"
+            val message = "$entity is already used for the next alarm. Choose another sensor for skipping"
             line(LogLevel.ERROR, message, always = false)
             return HassResult.Failed(message, retry = false)
         }
@@ -112,7 +112,7 @@ class HassSkip(
         // With the alarms as they are now, after waiting for the answer.
         when (val decision = skipDecision(seconds, handled(), alarms(), now)) {
             SkipDecision.Unset -> line(LogLevel.INFO, "$entity: nothing to skip$rings", soon)
-            SkipDecision.Handled -> line(LogLevel.INFO, "$entity: still has $time, which was dealt with$rings", soon)
+            SkipDecision.Handled -> line(LogLevel.INFO, "$entity: still has $time, which was handled before$rings", soon)
             SkipDecision.Past -> line(LogLevel.INFO, "$entity: has $time, which has passed$rings", soon)
             SkipDecision.NoMatch -> line(LogLevel.WARN, "$entity: has $time, but no alarm for Home Assistant rings then. Nothing is skipped$rings", soon)
             SkipDecision.SkippedAlready -> {

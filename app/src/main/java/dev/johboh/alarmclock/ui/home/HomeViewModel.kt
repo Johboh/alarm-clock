@@ -45,7 +45,7 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val next = container.alarms.setEnabled(alarm.id, on)?.nextAt
             container.notifications.clearSnoozed(alarm.id)
-            if (next != null) Toast.makeText(app, "Rings ${untilText(next - System.currentTimeMillis())}", Toast.LENGTH_SHORT).show()
+            if (next != null) Toast.makeText(app, "This alarm rings ${untilText(next - System.currentTimeMillis())}", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -59,7 +59,7 @@ class HassSkipped(
             return HassResult.Ok
         }
         if (entity == config.skipEntityId || entity in config.nextEntities(alarms())) {
-            val message = "$entity is used for something else. The one for the skipped alarm has to be another"
+            val message = "$entity is already used for something else. Choose another sensor for the skipped alarm"
             line(LogLevel.ERROR, message)
             return HassResult.Failed(message, retry = false)
         }
@@ -77,7 +77,7 @@ class HassSkipped(
                 finish(waiting, null)
                 line(LogLevel.INFO, "$entity: Home Assistant doesn't have it, so it isn't told what is skipped")
             }
-            is HassResult.Failed -> line(LogLevel.ERROR, "$entity: could not be set to $time. ${result.message}${if (result.retry) ". Tries again" else ""}")
+            is HassResult.Failed -> line(LogLevel.ERROR, "$entity: could not be set to $time. ${result.message}${if (result.retry) ". The app will try again" else ""}")
         }
         result
     }

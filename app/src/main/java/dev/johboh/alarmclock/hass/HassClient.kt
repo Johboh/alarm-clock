@@ -91,14 +91,14 @@ class HassClient(
     }
 
     private suspend fun contact(config: HassConfig, block: (HttpUrl) -> HassResult): HassResult = withContext(Dispatchers.IO) {
-        val base = config.url ?: return@withContext HassResult.Failed("\"${config.address}\" is not an address", retry = false)
+        val base = config.url ?: return@withContext HassResult.Failed("\"${config.address}\" is not a valid address", retry = false)
         try {
             block(base)
         } catch (e: IOException) {
-            HassResult.Failed("No contact with Home Assistant at $base: ${reason(e)}", retry = true)
+            HassResult.Failed("Could not reach Home Assistant at $base: ${reason(e)}", retry = true)
         } catch (e: IllegalArgumentException) {
             // A token with characters that a header can't have.
-            HassResult.Failed("The token has characters that can't be in one. Copy it again", retry = false)
+            HassResult.Failed("The token contains characters that don't belong there. Try copying it again", retry = false)
         }
     }
 
@@ -111,10 +111,10 @@ class HassClient(
 
     private fun verify(config: HassConfig, base: HttpUrl, entity: String, time: Long, missing: HassResult): HassResult =
         helper(config, base, entity, missing) {
-            if (it == time) HassResult.Ok else HassResult.Failed("Home Assistant did not take the new time for $entity", retry = true)
+            if (it == time) HassResult.Ok else HassResult.Failed("Home Assistant did not accept the new time for $entity", retry = true)
         }
 
-    private fun noHelper(entity: String) = HassResult.Failed("Home Assistant has no $entity", retry = false)
+    private fun noHelper(entity: String) = HassResult.Failed("Home Assistant has no sensor called $entity", retry = false)
 
     /** Gives [onTime] the time that [entity] has, in epoch seconds, or null if it has none. */
     private fun helper(config: HassConfig, base: HttpUrl, entity: String, missing: HassResult, onTime: (Long?) -> HassResult): HassResult {
@@ -142,18 +142,18 @@ class HassClient(
                 response.isSuccessful -> try {
                     onSuccess(response)
                 } catch (e: SerializationException) {
-                    HassResult.Failed("The answer from ${built.url.host} is not from Home Assistant", retry = false)
+                    HassResult.Failed("${built.url.host} answered, but it doesn't seem to be Home Assistant", retry = false)
                 } catch (e: IllegalArgumentException) { // JSON, but of another shape
-                    HassResult.Failed("The answer from ${built.url.host} is not from Home Assistant", retry = false)
+                    HassResult.Failed("${built.url.host} answered, but it doesn't seem to be Home Assistant", retry = false)
                 }
                 response.isRedirect -> {
                     val to = response.header("Location")?.let { built.url.resolve(it) }
                     val address = to?.let { "${it.scheme}://${it.host}" + if (it.port == HttpUrl.defaultPort(it.scheme)) "" else ":${it.port}" }
-                    HassResult.Failed("Home Assistant has moved" + (address?.let { " to $it: use that address" } ?: ""), retry = false)
+                    HassResult.Failed("Home Assistant has moved" + (address?.let { " to $it. Use that address instead" } ?: ""), retry = false)
                 }
-                code == 401 || code == 403 -> HassResult.Failed("Home Assistant does not accept the token", retry = false)
-                code == 404 -> missing ?: HassResult.Failed("There is no Home Assistant at ${built.url.host}:${built.url.port}", retry = false)
-                code == 408 || code == 429 || code >= 500 -> HassResult.Failed("Home Assistant is not ready (HTTP $code)", retry = true)
+                code == 401 || code == 403 -> HassResult.Failed("Home Assistant does not accept the access token", retry = false)
+                code == 404 -> missing ?: HassResult.Failed("Could not find Home Assistant at ${built.url.host}:${built.url.port}", retry = false)
+                code == 408 || code == 429 || code >= 500 -> HassResult.Failed("Home Assistant is not ready yet (HTTP $code)", retry = true)
                 else -> HassResult.Failed("Home Assistant refused the time (HTTP $code)", retry = false)
             }
         }

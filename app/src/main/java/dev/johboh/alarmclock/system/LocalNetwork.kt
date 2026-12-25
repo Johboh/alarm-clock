@@ -26,7 +26,7 @@ object LocalNetwork {
     /** A sentence to add to a failure, or null when the permission isn't the likely cause. */
     fun failureHint(context: Context, url: String): String? =
         if (SystemStatus.localNetworkGranted(context) == false && isLocal(url)) {
-            "The app may not reach devices on your home network: allow it in the app"
+            "Android doesn't let the app reach your home network. You can allow it on the app's first screen"
         } else {
             null
         }

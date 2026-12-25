@@ -50,11 +50,11 @@ class SoundStore(private val context: Context) {
                     }
                 }
             } catch (e: TooLarge) {
-                throw IOException("That file is too large: choose one below ${MAX_SIZE / 1024 / 1024} MB", e)
+                throw IOException("That file is too big. Choose one that is smaller than ${MAX_SIZE / 1024 / 1024} MB", e)
             } catch (e: Exception) {
-                throw IOException("The app can't read that sound", e)
+                throw IOException("The app could not read that sound. Try another one", e)
             }
-            if (!plays(temp)) throw IOException("The phone can't play that file")
+            if (!plays(temp)) throw IOException("The phone can't play that file. Try another one")
             val target = if (temp.length() > MAX_BACKUP_SIZE) largeDir.apply { mkdirs() } else dir
             val file = File(target, digest.digest().toHexString().take(24))
             if (!temp.renameTo(file)) throw IOException("The sound could not be saved")

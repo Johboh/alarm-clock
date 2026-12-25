@@ -67,7 +67,7 @@ class UpdatesTest {
             val state = updates().after { opened() }
             assertNull(state.available)
             assertFalse(state.prompt)
-            assertEquals("Up to date", state.status)
+            assertEquals("You have the latest version", state.status)
         }
     }
 
@@ -130,7 +130,7 @@ class UpdatesTest {
     @Test fun `no release and an unreadable one`() {
         val updates = updates()
         respond(404, "Not Found")
-        assertEquals("No update found on GitHub", updates.after { checkNow() }.status)
+        assertEquals("There is no update on GitHub", updates.after { checkNow() }.status)
         respond(200, "<html>")
         assertEquals("Could not read GitHub's answer about updates", updates.after { checkNow() }.status)
     }
