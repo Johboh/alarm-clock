@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -215,7 +214,10 @@ private fun AlarmCard(
                     if (alarm.label.isNotBlank()) {
                         Text(alarm.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(formatTime(context, alarm.hour, alarm.minute), style = MaterialTheme.typography.displaySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(formatTime(context, alarm.hour, alarm.minute), style = MaterialTheme.typography.displaySmall)
+                        hass?.let { HassHouse(it, snoozed = alarm.snoozed) }
+                    }
                     val next = alarm.nextAt
                     val snoozedUntil = alarm.snoozedUntil
                     Text(
@@ -236,7 +238,6 @@ private fun AlarmCard(
                     }
                 }
             }
-            hass?.let { HassBadge(it, snoozed = alarm.snoozed, Modifier.padding(top = 6.dp).alpha(shown)) }
             if (alarm.snoozed) TextButton(onClick = onCancelSnooze) { Text("Dismiss the snooze") }
         }
     }
@@ -245,37 +246,37 @@ private fun AlarmCard(
 /** Whether Home Assistant has the time of an alarm, in which sensor, and whether sending it went wrong. */
 private data class Badge(val state: PublishState, val entity: String, val failed: Boolean)
 
-/** Marks an alarm that is for Home Assistant: strongly the one whose time it has now. */
+/** Marks an alarm that is for Home Assistant: coloured if it is the one that Home Assistant has now. Tapped, it tells the sensor. */
 @Composable
-private fun HassBadge(badge: Badge, snoozed: Boolean, modifier: Modifier = Modifier) {
+private fun HassHouse(badge: Badge, snoozed: Boolean) {
     val (state, entity, failed) = badge
-    val colors = MaterialTheme.colorScheme
-    val (background, foreground) = when {
-        state == PublishState.SENT -> colors.primary to colors.onPrimary
+    var open by remember { mutableStateOf(false) }
+    val text = when (state) {
+        PublishState.SENT -> "Next alarm in Home Assistant"
         // Without an error it is on its way.
-        state == PublishState.NOT_YET && failed -> colors.errorContainer to colors.onErrorContainer
-        else -> colors.secondaryContainer to colors.onSecondaryContainer
+        PublishState.NOT_YET -> if (failed) "Not in Home Assistant" else "On its way to Home Assistant"
+        PublishState.LATER -> "Home Assistant, after an earlier alarm"
+        PublishState.OFF -> if (snoozed) "Home Assistant, but not the snooze" else "Home Assistant, when it is on"
     }
-    Surface(modifier, shape = MaterialTheme.shapes.small, color = background, contentColor = foreground) {
-        Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(Icons.Default.Home, contentDescription = "Home Assistant", Modifier.size(18.dp))
-            Column {
-                Text(
-                    when (state) {
-                        PublishState.SENT -> "Next alarm in Home Assistant"
-                        PublishState.NOT_YET -> if (failed) "Not in Home Assistant" else "On its way to Home Assistant"
-                        PublishState.LATER -> "Home Assistant, after an earlier alarm"
-                        PublishState.OFF -> if (snoozed) "Home Assistant, but not the snooze" else "Home Assistant, when it is on"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(entity, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+    IconButton(onClick = { open = true }) {
+        Icon(
+            Icons.Default.Home,
+            contentDescription = text,
+            tint = when {
+                state == PublishState.SENT -> MaterialTheme.colorScheme.primary
+                state == PublishState.NOT_YET && failed -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.outline
+            },
+        )
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            icon = { Icon(Icons.Default.Home, contentDescription = null) },
+            title = { Text(text) },
+            text = { Text("Sensor: $entity") },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("OK") } },
+        )
     }
 }
 
