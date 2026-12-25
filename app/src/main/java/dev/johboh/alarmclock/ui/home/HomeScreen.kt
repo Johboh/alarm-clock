@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -38,11 +40,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
@@ -63,7 +72,10 @@ import dev.johboh.alarmclock.ui.WarningCard
 import dev.johboh.alarmclock.ui.dayText
 import dev.johboh.alarmclock.ui.formatTime
 import dev.johboh.alarmclock.ui.repeatText
+import dev.johboh.alarmclock.ui.skipText
 import dev.johboh.alarmclock.ui.untilText
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,8 +110,21 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
             )
         },
     ) { padding ->
-        val list = alarms ?: return@Scaffold
+        val saved = alarms ?: return@Scaffold
+        // The order while an alarm is dragged, and until that is saved.
+        var order by remember { mutableStateOf<List<Long>?>(null) }
+        val list = order?.let { order -> saved.sortedBy { alarm -> order.indexOf(alarm.id).let { if (it < 0) order.size else it } } } ?: saved
+        LaunchedEffect(saved) { if (saved.map { it.id } == order) order = null }
+
+        val listState = rememberLazyListState()
+        val dragState = rememberReorderableLazyListState(listState) { from, to ->
+            val ids = list.map { it.id }.toMutableList()
+            // The other things in the list have no place among the alarms.
+            val target = ids.indexOf(to.key)
+            if (target >= 0 && ids.remove(from.key)) order = ids.apply { add(target, from.key as Long) }
+        }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -112,17 +137,37 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
             }
             if (list.any { it.publish }) item(key = "hass") { HassWarning(hass, hassStatus, onOpenHass) }
             items(list, key = { it.id }) { alarm ->
-                AlarmCard(
-                    alarm = alarm,
-                    now = now,
-                    hass = publishState(alarm, list, hass, hassStatus)?.let { state ->
-                        val entity = alarm.publishedTo(hass)!!
-                        Badge(state, entity, failed = !hass.complete || hassStatus[entity]?.error != null)
-                    },
-                    onClick = { onEdit(alarm.id) },
-                    onEnabledChange = { viewModel.setEnabled(alarm, it) },
-                    onCancelSnooze = { viewModel.cancelSnooze(alarm) },
-                )
+                fun move(by: Int): Boolean {
+                    val ids = list.map { it.id }
+                    val to = ids.indexOf(alarm.id) + by
+                    if (to !in ids.indices) return false
+                    viewModel.reorder((ids - alarm.id).toMutableList().apply { add(to, alarm.id) })
+                    return true
+                }
+                ReorderableItem(dragState, key = alarm.id) { dragging ->
+                    AlarmCard(
+                        modifier = Modifier
+                            .longPressDraggableHandle(onDragStopped = { order?.let(viewModel::reorder) })
+                            .semantics {
+                                customActions = listOf(
+                                    CustomAccessibilityAction("Move up") { move(-1) },
+                                    CustomAccessibilityAction("Move down") { move(1) },
+                                )
+                            },
+                        dragging = dragging,
+                        alarm = alarm,
+                        now = now,
+                        hass = publishState(alarm, list, hass, hassStatus, now)?.let { state ->
+                            val entity = alarm.publishedTo(hass)!!
+                            Badge(state, entity, failed = !hass.complete || hassStatus[entity]?.error != null)
+                        },
+                        onClick = { onEdit(alarm.id) },
+                        onEnabledChange = { viewModel.setEnabled(alarm, it) },
+                        onCancelSnooze = { viewModel.cancelSnooze(alarm) },
+                        onSkip = { viewModel.skip(alarm) },
+                        onUnskip = { viewModel.unskip(alarm) },
+                    )
+                }
             }
         }
     }
@@ -130,7 +175,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
 
 @Composable
 private fun Next(alarms: List<Alarm>, now: Long) {
-    val next = alarms.mapNotNull { it.nextAt }.minOrNull()
+    val next = alarms.mapNotNull { it.ringsAt }.minOrNull()
     Text(
         when {
             alarms.isEmpty() -> "No alarms yet"
@@ -151,29 +196,48 @@ private fun AlarmCard(
     onClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onCancelSnooze: () -> Unit,
+    onSkip: () -> Unit,
+    onUnskip: () -> Unit,
+    dragging: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val shown = if (alarm.enabled) 1f else 0.6f
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).alpha(shown), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (alarm.label.isNotBlank()) {
-                    Text(alarm.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val skipping = alarm.isSkipping(now)
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 8.dp else 0.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).alpha(shown), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (alarm.label.isNotBlank()) {
+                        Text(alarm.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(formatTime(context, alarm.hour, alarm.minute), style = MaterialTheme.typography.displaySmall)
+                    val next = alarm.nextAt
+                    val snoozedUntil = alarm.snoozedUntil
+                    Text(
+                        when {
+                            snoozedUntil != null -> "Snoozed until ${formatTime(context, snoozedUntil)}"
+                            next == null -> repeatText(alarm.days)
+                            skipping -> "${repeatText(alarm.days)} · ${skipText(alarm.skippedAt!!, next, now)}"
+                            else -> "${repeatText(alarm.days)} · ${dayText(next, now)}"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-                Text(formatTime(context, alarm.hour, alarm.minute), style = MaterialTheme.typography.displaySmall)
-                val next = alarm.nextAt
-                Text(
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Switch(checked = alarm.enabled, onCheckedChange = onEnabledChange)
                     when {
-                        next == null -> repeatText(alarm.days)
-                        alarm.snoozed -> "Snoozed until ${formatTime(context, next)}"
-                        else -> "${repeatText(alarm.days)} · ${dayText(next, now)}"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                hass?.let { HassBadge(it, Modifier.padding(top = 6.dp)) }
-                if (alarm.snoozed) TextButton(onClick = onCancelSnooze) { Text("Dismiss the snooze") }
+                        skipping -> TextButton(onClick = onUnskip) { Text("Don't skip") }
+                        alarm.enabled && alarm.repeats && !alarm.snoozed -> TextButton(onClick = onSkip) { Text("Skip next") }
+                    }
+                }
             }
-            Switch(checked = alarm.enabled, onCheckedChange = onEnabledChange)
+            hass?.let { HassBadge(it, snoozed = alarm.snoozed, Modifier.padding(top = 6.dp).alpha(shown)) }
+            if (alarm.snoozed) TextButton(onClick = onCancelSnooze) { Text("Dismiss the snooze") }
         }
     }
 }
@@ -183,7 +247,7 @@ private data class Badge(val state: PublishState, val entity: String, val failed
 
 /** Marks an alarm that is for Home Assistant: strongly the one whose time it has now. */
 @Composable
-private fun HassBadge(badge: Badge, modifier: Modifier = Modifier) {
+private fun HassBadge(badge: Badge, snoozed: Boolean, modifier: Modifier = Modifier) {
     val (state, entity, failed) = badge
     val colors = MaterialTheme.colorScheme
     val (background, foreground) = when {
@@ -205,7 +269,7 @@ private fun HassBadge(badge: Badge, modifier: Modifier = Modifier) {
                         PublishState.SENT -> "Next alarm in Home Assistant"
                         PublishState.NOT_YET -> if (failed) "Not in Home Assistant" else "On its way to Home Assistant"
                         PublishState.LATER -> "Home Assistant, after an earlier alarm"
-                        PublishState.OFF -> "Home Assistant, when it is on"
+                        PublishState.OFF -> if (snoozed) "Home Assistant, but not the snooze" else "Home Assistant, when it is on"
                     },
                     style = MaterialTheme.typography.labelMedium,
                 )

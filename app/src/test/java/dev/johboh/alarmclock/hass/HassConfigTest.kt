@@ -39,7 +39,7 @@ class HassConfigTest {
         Alarm(hour = 7, minute = 0, enabled = nextAt != null, publish = publish, entityId = entity, nextAt = nextAt)
 
     @Test fun `each helper gets the first of its alarms that are on`() {
-        assertEquals(emptyMap<String, Long>(), timesToPublish(listOf(alarm(1_000_000, publish = false)), config))
+        assertEquals(emptyMap<String, Long>(), timesToPublish(listOf(alarm(1_000_000, publish = false)), config, now = 0))
         assertEquals(
             mapOf("input_datetime.all" to 2_000L, "input_datetime.own" to 1_500L, "input_datetime.off" to NO_ALARM),
             timesToPublish(
@@ -52,6 +52,7 @@ class HassConfigTest {
                     alarm(null),
                 ),
                 config,
+                now = 0,
             ),
         )
     }
@@ -59,7 +60,7 @@ class HassConfigTest {
     @Test fun `a helper that no alarm uses any more gets none`() {
         assertEquals(
             mapOf("input_datetime.all" to 1_000L, "input_datetime.old" to NO_ALARM),
-            timesToPublish(listOf(alarm(1_000_000)), config, known = setOf("input_datetime.old", "input_datetime.all")),
+            timesToPublish(listOf(alarm(1_000_000)), config, now = 0, known = setOf("input_datetime.old", "input_datetime.all")),
         )
     }
 
@@ -73,8 +74,24 @@ class HassConfigTest {
         val status = mapOf("input_datetime.all" to HassStatus(sent = 1_000), "input_datetime.own" to HassStatus(sent = 9, error = "No"))
         assertEquals(
             listOf(PublishState.SENT, PublishState.LATER, PublishState.NOT_YET, PublishState.OFF, null),
-            all.map { publishState(it, all, config, status) },
+            all.map { publishState(it, all, config, status, now = 0) },
         )
+    }
+
+    @Test fun `a snooze is not published`() {
+        assertEquals(mapOf("input_datetime.all" to 5_000L), timesToPublish(listOf(alarm(5_000_000).copy(snoozedUntil = 1_000_000)), config, now = 0))
+        val once = alarm(null).copy(enabled = true, snoozedUntil = 1_000_000)
+        assertEquals(mapOf("input_datetime.all" to NO_ALARM), timesToPublish(listOf(once), config, now = 0))
+    }
+
+    @Test fun `a skipped alarm makes way at once, or after its time, as set`() {
+        val alarms = listOf(alarm(5_000_000).copy(skippedAt = 2_000_000))
+        fun time(atOnce: Boolean, now: Long) = timesToPublish(alarms, config.copy(skipAtOnce = atOnce), now)["input_datetime.all"]
+        assertEquals(5_000L, time(atOnce = true, now = 1_000_000))
+        assertEquals(2_000L, time(atOnce = false, now = 1_000_000))
+        // Held for as long as if it had rung.
+        assertEquals(2_000L, time(atOnce = false, now = 2_030_000))
+        assertEquals(5_000L, time(atOnce = false, now = 2_000_000 + HassSync.HOLD_MS))
     }
 
     @Test fun `the time of a ringing alarm is held for a while`() {

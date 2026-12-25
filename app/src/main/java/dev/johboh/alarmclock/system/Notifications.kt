@@ -17,6 +17,7 @@ import dev.johboh.alarmclock.ring.RingService
 import dev.johboh.alarmclock.ui.MainActivity
 import dev.johboh.alarmclock.ui.formatDayAndTime
 import dev.johboh.alarmclock.ui.formatTime
+import dev.johboh.alarmclock.ui.repeatText
 
 class Notifications(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
@@ -32,10 +33,13 @@ class Notifications(private val context: Context) {
         val snoozed = NotificationChannel(CHANNEL_SNOOZED, "Snoozed alarms", NotificationManager.IMPORTANCE_LOW).apply {
             description = "When a snoozed alarm rings again"
         }
+        val upcoming = NotificationChannel(CHANNEL_UPCOMING, "Upcoming alarm", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "The next alarm, from an hour before it rings, with a button to skip it"
+        }
         val missed = NotificationChannel(CHANNEL_MISSED, "Missed alarms", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "An alarm that nobody answered, or that could not ring because the phone was off"
         }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(ringing, snoozed, missed))
+        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(ringing, snoozed, upcoming, missed))
     }
 
     /** The ringing service's notification. Opens the whole screen when the phone is locked or its screen is off. */
@@ -49,7 +53,7 @@ class Notifications(private val context: Context) {
         return NotificationCompat.Builder(context, CHANNEL_RINGING)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(alarm.label.ifBlank { "Alarm" })
-            .setContentText(formatTime(context, alarm.nextAt ?: System.currentTimeMillis()))
+            .setContentText(formatTime(context, alarm.ringsAt ?: System.currentTimeMillis()))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -65,23 +69,31 @@ class Notifications(private val context: Context) {
     fun showSnoozed(alarm: Alarm) = show(
         ID_SNOOZED + alarm.id.toInt(),
         CHANNEL_SNOOZED,
-        title = "Snoozed until ${formatTime(context, alarm.nextAt ?: 0)}",
+        title = "Snoozed until ${formatTime(context, alarm.snoozedUntil ?: 0)}",
         text = alarm.label.ifBlank { "Alarm" },
     ) {
         setOngoing(true)
-        addAction(
-            0,
-            "Dismiss",
-            PendingIntent.getBroadcast(
-                context,
-                alarm.id.toInt(),
-                AlarmReceiver.intent(context, AlarmReceiver.ACTION_CANCEL_SNOOZE, alarm.id),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            ),
-        )
+        addAction(0, "Dismiss", receiverIntent(AlarmReceiver.ACTION_CANCEL_SNOOZE, alarm))
     }
 
     fun clearSnoozed(id: Long) = manager.cancel(ID_SNOOZED + id.toInt())
+
+    /** Null: there is none within the hour. Shown again for the same alarm it stays as it is. */
+    fun showUpcoming(alarm: Alarm?) {
+        val at = alarm?.nextAt ?: return manager.cancel(ID_UPCOMING)
+        show(
+            ID_UPCOMING,
+            CHANNEL_UPCOMING,
+            title = "Alarm at ${formatTime(context, at)}",
+            text = alarm.label.ifBlank { if (alarm.repeats) repeatText(alarm.days) else "Once" },
+        ) {
+            setOnlyAlertOnce(true)
+            setAutoCancel(false)
+            setWhen(at)
+            setTimeoutAfter((at - System.currentTimeMillis()).coerceAtLeast(1))
+            addAction(0, "Skip this time", receiverIntent(AlarmReceiver.ACTION_SKIP, alarm))
+        }
+    }
 
     fun showUnanswered(alarm: Alarm, minutes: Int) = show(
         ID_MISSED + alarm.id.toInt(),
@@ -123,13 +135,22 @@ class Notifications(private val context: Context) {
         manager.notify(id, notification)
     }
 
+    private fun receiverIntent(action: String, alarm: Alarm) = PendingIntent.getBroadcast(
+        context,
+        alarm.id.toInt(),
+        AlarmReceiver.intent(context, action, alarm.id, alarm.nextAt ?: 0),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun serviceIntent(action: String) =
         PendingIntent.getService(context, 0, RingService.intent(context, action), PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
         const val ID_RINGING = 1
+        private const val ID_UPCOMING = 2
         private const val CHANNEL_RINGING = "ringing"
         private const val CHANNEL_SNOOZED = "snoozed"
+        private const val CHANNEL_UPCOMING = "upcoming"
         private const val CHANNEL_MISSED = "missed"
         private const val ID_SNOOZED = 100_000
         private const val ID_MISSED = 200_000

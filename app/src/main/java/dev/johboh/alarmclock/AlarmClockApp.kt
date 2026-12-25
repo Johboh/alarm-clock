@@ -3,6 +3,7 @@ package dev.johboh.alarmclock
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.UserManager
 import android.util.Log
 import androidx.work.Configuration
 import dev.johboh.alarmclock.alarm.Alarm
@@ -10,6 +11,8 @@ import dev.johboh.alarmclock.alarm.AlarmEvents
 import dev.johboh.alarmclock.alarm.Alarms
 import dev.johboh.alarmclock.alarm.AndroidAlarmScheduler
 import dev.johboh.alarmclock.alarm.AppDatabase
+import dev.johboh.alarmclock.alarm.nextCheck
+import dev.johboh.alarmclock.alarm.upcoming
 import dev.johboh.alarmclock.hass.HassClient
 import dev.johboh.alarmclock.hass.HassSettings
 import dev.johboh.alarmclock.hass.HassSync
@@ -17,6 +20,7 @@ import dev.johboh.alarmclock.hass.HassWorker
 import dev.johboh.alarmclock.ring.RingService
 import dev.johboh.alarmclock.ring.SoundStore
 import dev.johboh.alarmclock.system.AppSettings
+import dev.johboh.alarmclock.system.BackupAgent
 import dev.johboh.alarmclock.system.LocalNetwork
 import dev.johboh.alarmclock.system.Notifications
 import dev.johboh.alarmclock.update.ApkInstaller
@@ -26,6 +30,9 @@ import dev.johboh.alarmclock.update.Updates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Also starts before the phone is unlocked, when only the device-protected storage can be read. */
 class AlarmClockApp : Application(), Configuration.Provider {
@@ -54,7 +61,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
     val settings = AppSettings(earlyContext)
     val sounds = SoundStore(earlyContext)
     val notifications = Notifications(context)
-    val alarms = Alarms(AppDatabase.build(earlyContext).alarmDao(), AndroidAlarmScheduler(context), events = this)
+    private val scheduler = AndroidAlarmScheduler(context)
+    val alarms = Alarms(AppDatabase.build(earlyContext).alarmDao(), scheduler, events = this)
 
     // Below: only once the phone is unlocked.
 
@@ -89,12 +97,45 @@ class AppContainer(private val context: Context) : AlarmEvents {
 
     override fun missed(alarm: Alarm, at: Long) = notifications.showMissed(alarm, at)
 
-    override fun changed() {
+    /** Tells Android about every alarm again. */
+    suspend fun reschedule() {
+        val restored = BackupAgent.restored(earlyContext)
+        alarms.reschedule(restored.exists())
+        restored.delete()
+    }
+
+    override suspend fun changed(byUser: Boolean) {
+        // Home Assistant is to have what the user has just set, and not to wait for an alarm that rang.
+        if (byUser) settings.lastRangAt = 0
+        refresh()
+    }
+
+    /** Shows and sends what depends on the time, and comes back for the next such moment. */
+    private suspend fun refresh() {
+        // Whatever is wrong with this, the alarms go on.
         try {
+            val all = alarms.all()
+            val now = System.currentTimeMillis()
+            notifications.showUpcoming(upcoming(all, now))
+            scheduler.setCheck(nextCheck(all, now, settings.lastRangAt))
             HassWorker.start(context)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            // Whatever is wrong with this, the alarms go on.
-            Log.e("AlarmClock", "Could not start sending to Home Assistant", e)
+            Log.e("AlarmClock", "Could not show or send the next alarm", e)
         }
+    }
+
+    fun setSkipAtOnce(on: Boolean) {
+        hassSettings.save(hassSettings.config.value.copy(skipAtOnce = on))
+        appScope.launch { changed(byUser = true) }
+    }
+
+    /** One of those moments has come. */
+    suspend fun check() {
+        refresh()
+        // While the phone sleeps jobs wait, but for some seconds after this alarm the network can be used.
+        val unlocked = context.getSystemService(UserManager::class.java).isUserUnlocked
+        if (unlocked && HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) == 0L) withTimeoutOrNull(8_000) { hass.sync() }
     }
 }

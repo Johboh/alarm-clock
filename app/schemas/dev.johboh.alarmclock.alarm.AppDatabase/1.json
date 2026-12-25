@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "7032bcd2e9f132ff2100c32091cce078",
+    "identityHash": "96646a5bb569dd28e47010a082905a6e",
     "entities": [
       {
         "tableName": "alarms",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `days` INTEGER NOT NULL, `label` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `vibrate` INTEGER NOT NULL, `publish` INTEGER NOT NULL, `entityId` TEXT NOT NULL, `nextAt` INTEGER, `snoozed` INTEGER NOT NULL, `sound_kind` TEXT NOT NULL, `sound_file` TEXT NOT NULL, `sound_title` TEXT NOT NULL, `sound_source` TEXT NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `days` INTEGER NOT NULL, `label` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `vibrate` INTEGER NOT NULL, `publish` INTEGER NOT NULL, `entityId` TEXT NOT NULL, `position` INTEGER NOT NULL, `nextAt` INTEGER, `snoozedUntil` INTEGER, `skippedAt` INTEGER, `sound_kind` TEXT NOT NULL, `sound_file` TEXT NOT NULL, `sound_title` TEXT NOT NULL, `sound_source` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -63,15 +63,25 @@
             "notNull": true
           },
           {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
             "fieldPath": "nextAt",
             "columnName": "nextAt",
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "snoozed",
-            "columnName": "snoozed",
-            "affinity": "INTEGER",
-            "notNull": true
+            "fieldPath": "snoozedUntil",
+            "columnName": "snoozedUntil",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "skippedAt",
+            "columnName": "skippedAt",
+            "affinity": "INTEGER"
           },
           {
             "fieldPath": "sound.kind",
@@ -108,7 +118,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7032bcd2e9f132ff2100c32091cce078')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '96646a5bb569dd28e47010a082905a6e')"
     ]
   }
 }

@@ -9,7 +9,7 @@ import dev.johboh.alarmclock.AppContainer
 import dev.johboh.alarmclock.container
 import kotlinx.coroutines.launch
 
-/** The time of an alarm has come, or the user ended a snooze from its notification. */
+/** The time of an alarm has come, or that of a [ACTION_CHECK], or a button of a notification was tapped. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, 0)
@@ -20,6 +20,8 @@ class AlarmReceiver : BroadcastReceiver() {
                     alarms.cancelSnooze(id)
                     notifications.clearSnoozed(id)
                 }
+                ACTION_SKIP -> alarms.skip(id, at = intent.getLongExtra(EXTRA_AT, 0))
+                ACTION_CHECK -> check()
             }
         }
     }
@@ -27,10 +29,15 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_FIRE = "dev.johboh.alarmclock.FIRE"
         const val ACTION_CANCEL_SNOOZE = "dev.johboh.alarmclock.CANCEL_SNOOZE"
-        private const val EXTRA_ID = "id"
+        const val ACTION_SKIP = "dev.johboh.alarmclock.SKIP"
 
-        fun intent(context: Context, action: String, id: Long): Intent =
-            Intent(context, AlarmReceiver::class.java).setAction(action).putExtra(EXTRA_ID, id)
+        /** Nothing rings, but there is something to show or to send: see [nextCheck]. */
+        const val ACTION_CHECK = "dev.johboh.alarmclock.CHECK"
+        private const val EXTRA_ID = "id"
+        private const val EXTRA_AT = "at"
+
+        fun intent(context: Context, action: String, id: Long = 0, at: Long = 0): Intent =
+            Intent(context, AlarmReceiver::class.java).setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_AT, at)
     }
 }
 
@@ -38,7 +45,7 @@ class AlarmReceiver : BroadcastReceiver() {
 class SystemReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // The receiver is open to other apps, but setting the alarms again does no harm.
-        work(context) { alarms.reschedule() }
+        work(context) { reschedule() }
     }
 }
 

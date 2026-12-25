@@ -41,7 +41,7 @@ class HassSync(
         val known = store.status.value.filterValues { it.sent != null && it.sent != NO_ALARM }.keys
         val alarms = alarms()
         val used = alarms.mapNotNull { it.publishedTo(config) }.toSet()
-        val times = timesToPublish(alarms, config, if (test) known + config.entityId else known)
+        val times = timesToPublish(alarms, config, now(), if (test) known + config.entityId else known)
         // Forgets the errors of helpers that are gone.
         store.setStatus(store.status.value.filterKeys { it in times })
 
@@ -72,6 +72,7 @@ class HassSync(
         /**
          * How long the time of a ringing alarm stays in Home Assistant. Automations compare it with the
          * clock, which they see once a minute: the next time must not replace it before they have looked.
+         * What the user changes in the meantime ends this, and is sent at once.
          */
         const val HOLD_MS = 90_000L
 

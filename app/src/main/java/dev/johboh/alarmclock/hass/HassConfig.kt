@@ -18,6 +18,8 @@ data class HassConfig(
     val token: String = "",
     /** The date and time helper for every alarm that has none of its own. */
     val entityId: String = DEFAULT_ENTITY,
+    /** A skipped alarm makes way for the next one at once. Off: only when its time has passed. */
+    val skipAtOnce: Boolean = true,
 ) {
     val complete: Boolean get() = address.isNotBlank() && token.isNotBlank() && isEntity(entityId)
 
@@ -70,14 +72,21 @@ const val NO_ALARM = 1L
 /** The helper that gets the time of this alarm, or null if none does. */
 fun Alarm.publishedTo(config: HassConfig): String? = if (publish) entityId.ifBlank { config.entityId } else null
 
+/** The time to publish for this alarm, in epoch milliseconds: by its time and days, whether it is snoozed or not. */
+fun Alarm.publishedTime(config: HassConfig, now: Long): Long? = when {
+    !enabled -> null
+    !config.skipAtOnce && skippedAt != null && skippedAt + HassSync.HOLD_MS > now -> skippedAt
+    else -> nextAt
+}
+
 /**
  * The time each helper should have, in epoch seconds: that of the first of its alarms. Those in [known] that
  * no alarm uses any more are to have none, or they would keep a time at which nothing rings.
  */
-fun timesToPublish(alarms: List<Alarm>, config: HassConfig, known: Set<String> = emptySet()): Map<String, Long> {
+fun timesToPublish(alarms: List<Alarm>, config: HassConfig, now: Long, known: Set<String> = emptySet()): Map<String, Long> {
     val published = alarms.filter { it.publish }.groupBy { it.publishedTo(config)!! }
     return (published.keys + known).associateWith { entity ->
-        published[entity].orEmpty().filter { it.enabled }.mapNotNull { it.nextAt }.minOrNull()?.div(1000) ?: NO_ALARM
+        published[entity].orEmpty().mapNotNull { it.publishedTime(config, now) }.minOrNull()?.div(1000) ?: NO_ALARM
     }
 }
 
@@ -92,16 +101,22 @@ enum class PublishState {
     /** Another alarm with the same helper rings first. */
     LATER,
 
-    /** The alarm is off. */
+    /** The alarm is off, or only snoozed. */
     OFF,
 }
 
 /** Null when the alarm is not for Home Assistant. */
-fun publishState(alarm: Alarm, alarms: List<Alarm>, config: HassConfig, status: Map<String, HassStatus>): PublishState? {
+fun publishState(
+    alarm: Alarm,
+    alarms: List<Alarm>,
+    config: HassConfig,
+    status: Map<String, HassStatus>,
+    now: Long,
+): PublishState? {
     val entity = alarm.publishedTo(config) ?: return null
-    val time = alarm.nextAt?.div(1000)?.takeIf { alarm.enabled } ?: return PublishState.OFF
+    val time = alarm.publishedTime(config, now)?.div(1000) ?: return PublishState.OFF
     return when {
-        time != timesToPublish(alarms, config)[entity] -> PublishState.LATER
+        time != timesToPublish(alarms, config, now)[entity] -> PublishState.LATER
         time == status[entity]?.sent -> PublishState.SENT
         else -> PublishState.NOT_YET
     }
@@ -126,6 +141,7 @@ class HassSettings(context: Context) : HassStore {
             address = prefs.getString("address", null).orEmpty(),
             token = prefs.getString("token", null).orEmpty(),
             entityId = prefs.getString("entity_id", null) ?: HassConfig.DEFAULT_ENTITY,
+            skipAtOnce = prefs.getBoolean("skip_at_once", true),
         ),
     )
     override val config = _config.asStateFlow()
@@ -141,6 +157,7 @@ class HassSettings(context: Context) : HassStore {
             putString("address", config.address)
             putString("token", config.token)
             putString("entity_id", config.entityId)
+            putBoolean("skip_at_once", config.skipAtOnce)
         }
         _config.value = config
         // What the old Home Assistant knew says nothing about another one.

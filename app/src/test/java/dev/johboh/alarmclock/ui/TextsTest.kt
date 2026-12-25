@@ -44,5 +44,6 @@ class TextsTest {
         assertEquals("Today", dayText(ms("2026-12-24T23:59"), now, zone))
         assertEquals("Tomorrow", dayText(ms("2026-12-25T00:00"), now, zone))
         assertEquals("Mon 28 Dec", dayText(ms("2026-12-28T07:00"), now, zone))
+        assertEquals("skips tomorrow, then Mon 28 Dec", skipText(ms("2026-12-25T07:00"), ms("2026-12-28T07:00"), now, zone))
     }
 }

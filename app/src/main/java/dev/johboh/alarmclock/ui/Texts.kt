@@ -56,6 +56,13 @@ fun dayText(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String 
     }
 }
 
+/** "skips tomorrow, then Mon 28 Dec". */
+fun skipText(skipped: Long, next: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    "skips ${inSentence(dayText(skipped, now, zone))}, then ${inSentence(dayText(next, now, zone))}"
+
+/** "today", but "Mon 28 Dec". */
+private fun inSentence(day: String) = if (day.contains(' ')) day else day.lowercase()
+
 /** "07:00" or "7:00 AM", as the phone is set. */
 fun formatTime(context: Context, hour: Int, minute: Int): String {
     val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
@@ -68,7 +75,5 @@ fun formatTime(context: Context, at: Long): String {
 }
 
 /** "today 07:00", "Mon 28 Dec 07:00". */
-fun formatDayAndTime(context: Context, at: Long, now: Long = System.currentTimeMillis()): String {
-    val day = dayText(at, now)
-    return (if (day.contains(' ')) day else day.lowercase()) + " " + formatTime(context, at)
-}
+fun formatDayAndTime(context: Context, at: Long, now: Long = System.currentTimeMillis()): String =
+    inSentence(dayText(at, now)) + " " + formatTime(context, at)

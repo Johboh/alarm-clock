@@ -21,11 +21,24 @@ data class Alarm(
     val publish: Boolean = false,
     /** The date and time helper for it there, or blank for the one in the settings. */
     val entityId: String = "",
-    /** When it rings next, in epoch milliseconds, as Android was told. Null when it is off. */
+    /** Its place in the list, which the user chooses. */
+    val position: Int = 0,
+    /** When it rings next by its time and days, in epoch milliseconds. Null when it is off, or was for once and has rung. */
     val nextAt: Long? = null,
-    /** [nextAt] is the end of a snooze. */
-    val snoozed: Boolean = false,
-)
+    /** When it rings again after a snooze. */
+    val snoozedUntil: Long? = null,
+    /** The time that the user chose to skip: [nextAt] is the one after it. Of no meaning once it has passed. */
+    val skippedAt: Long? = null,
+) {
+    val snoozed: Boolean get() = snoozedUntil != null
+
+    /** When it makes a noise next, as Android was told. */
+    val ringsAt: Long? get() = listOfNotNull(nextAt, snoozedUntil).minOrNull()
+
+    val repeats: Boolean get() = days != Days.ONCE
+
+    fun isSkipping(now: Long): Boolean = enabled && skippedAt != null && skippedAt > now
+}
 
 enum class SoundKind {
     /** The phone's own alarm sound, whichever that is when the alarm rings. */

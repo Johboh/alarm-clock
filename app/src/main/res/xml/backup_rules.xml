@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11: what goes to the user's Google account, only if the phone encrypts it with its screen lock,
+     and what goes directly to a new phone. Newer versions use data_extraction_rules.xml: keep them the same. -->
+<full-backup-content>
+    <include domain="device_database" path="." requireFlags="clientSideEncryption" />
+    <include domain="device_sharedpref" path="settings.xml" requireFlags="clientSideEncryption" />
+    <include domain="device_file" path="sounds/" requireFlags="clientSideEncryption" />
+    <include domain="sharedpref" path="home_assistant.xml" requireFlags="clientSideEncryption" />
+
+    <include domain="device_database" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_sharedpref" path="settings.xml" requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_file" path="sounds/" requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_file" path="large_sounds/" requireFlags="deviceToDeviceTransfer" />
+    <include domain="sharedpref" path="home_assistant.xml" requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

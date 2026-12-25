@@ -12,7 +12,7 @@ data class RingSettings(
     /** An alarm nobody answers stops after this long. */
     val silenceAfterMinutes: Int = 10,
     /** Starts low and reaches full volume in half a minute. Off: full volume at once. */
-    val fadeIn: Boolean = false,
+    val fadeIn: Boolean = true,
 )
 
 /** [context] is the device-protected one: ringing needs these before the phone is unlocked. */
@@ -50,7 +50,7 @@ class AppSettings(context: Context) {
         _updateCheck.value = on
     }
 
-    /** When an alarm last started to ring. */
+    /** When an alarm last started to ring, or 0 if the user has changed an alarm since. */
     var lastRangAt: Long
         get() = prefs.getLong(KEY_LAST_RANG, 0)
         set(value) = prefs.edit { putLong(KEY_LAST_RANG, value) }

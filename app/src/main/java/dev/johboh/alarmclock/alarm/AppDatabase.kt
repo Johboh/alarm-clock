@@ -12,11 +12,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AlarmDao : AlarmStore {
-    /** In the order they were added, whatever their times: an alarm keeps its place in the list. */
-    @Query("SELECT * FROM alarms ORDER BY id")
+    /** In the user's order, whatever their times: an alarm keeps its place in the list. */
+    @Query("SELECT * FROM alarms ORDER BY position, id")
     override fun observeAll(): Flow<List<Alarm>>
 
-    @Query("SELECT * FROM alarms")
+    @Query("SELECT * FROM alarms ORDER BY position, id")
     override suspend fun all(): List<Alarm>
 
     @Query("SELECT * FROM alarms WHERE id = :id")

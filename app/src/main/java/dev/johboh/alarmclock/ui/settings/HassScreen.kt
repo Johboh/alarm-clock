@@ -83,8 +83,8 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun remove() {
-        store.save(HassConfig())
-        form = HassConfig()
+        form = HassConfig(skipAtOnce = form.skipAtOnce)
+        store.save(form)
         result = null
     }
 }
@@ -179,7 +179,7 @@ fun HassScreen(onBack: () -> Unit) {
                 Button(onClick = viewModel::saveAndTest, enabled = form.copy(entityId = entity).complete && url != null && !viewModel.working) {
                     Text(if (viewModel.working) "Sending…" else "Save and send")
                 }
-                if (form != HassConfig()) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove") }
+                if (form != HassConfig(skipAtOnce = form.skipAtOnce)) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove") }
             }
             LaunchedEffect(viewModel.result) { if (viewModel.result != null) scroll.animateScrollTo(scroll.maxValue) }
             when (val result = viewModel.result) {

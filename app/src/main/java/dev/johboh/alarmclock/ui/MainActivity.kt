@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val container = container
         // Android forgets the alarms of an app that was force-stopped, until it is opened again.
-        container.appScope.launch { container.alarms.reschedule() }
+        container.appScope.launch { container.reschedule() }
         container.updates.opened()
     }
 }

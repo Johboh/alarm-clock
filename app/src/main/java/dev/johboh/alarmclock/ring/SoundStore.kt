@@ -22,7 +22,10 @@ import java.security.MessageDigest
 class SoundStore(private val context: Context) {
     private val dir = File(context.filesDir, "sounds")
 
-    fun file(sound: AlarmSound): File = File(dir, sound.file)
+    /** Not in the backup: Android makes none at all of an app with more than 25 MB. */
+    private val largeDir = File(context.filesDir, "large_sounds")
+
+    fun file(sound: AlarmSound): File = File(largeDir, sound.file).takeIf { it.isFile } ?: File(dir, sound.file)
 
     /** Copies [source]; throws IOException, with a message for the user, if it can't be used. */
     suspend fun add(source: Uri, title: String): AlarmSound = withContext(Dispatchers.IO) {
@@ -52,7 +55,8 @@ class SoundStore(private val context: Context) {
                 throw IOException("The app can't read that sound", e)
             }
             if (!plays(temp)) throw IOException("The phone can't play that file")
-            val file = File(dir, digest.digest().toHexString().take(24))
+            val target = if (temp.length() > MAX_BACKUP_SIZE) largeDir.apply { mkdirs() } else dir
+            val file = File(target, digest.digest().toHexString().take(24))
             if (!temp.renameTo(file)) throw IOException("The sound could not be saved")
             AlarmSound(SoundKind.FILE, file.name, title, source.toString())
         } finally {
@@ -63,7 +67,7 @@ class SoundStore(private val context: Context) {
     /** Deletes the copies that none of [alarms] uses. Only when no alarm is being edited. */
     suspend fun clean(alarms: List<Alarm>) = withContext(Dispatchers.IO) {
         val used = alarms.map { it.sound.file }.toSet()
-        dir.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
+        listOf(dir, largeDir).flatMap { it.listFiles().orEmpty().asList() }.filter { it.name !in used }.forEach { it.delete() }
     }
 
     private fun plays(file: File): Boolean {
@@ -83,5 +87,6 @@ class SoundStore(private val context: Context) {
 
     private companion object {
         const val MAX_SIZE = 50L * 1024 * 1024
+        const val MAX_BACKUP_SIZE = 2L * 1024 * 1024
     }
 }

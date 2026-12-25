@@ -4,7 +4,7 @@ An alarm clock for Android that can tell [Home Assistant](https://www.home-assis
 that the lights, the heating or the coffee can be ready when you wake up.
 
 It does what an alarm clock should do, and rings at the time you set. What is special is a switch on every alarm:
-turn it on, and a date and time sensor in Home Assistant always has the time of the next ring.
+turn it on, and a date and time sensor in Home Assistant always has the time of the next alarm.
 
 | Alarms | An alarm | Ringing |
 | --- | --- | --- |
@@ -22,11 +22,17 @@ the app you have. Android asks once if Alarm Clock may install apps.
 ## Alarms
 
 - Ring once, every day, on weekdays, or on any days you choose.
-- Give an alarm a name. The list keeps the order in which you made the alarms, also when you change or turn off one.
+- Give an alarm a name. The list keeps its order, also when you change or turn off an alarm. To move one, hold it
+  and drag it.
+- **Skip next** leaves out one time of a repeating alarm. The list then says which day is skipped and when it rings
+  after that, and **Don't skip** brings it back.
+- In the last hour before the next alarm, a silent notification shows its time, with a button to skip it. An alarm
+  that rings once is turned off by that.
 - The sound is one of the phone's, a file of your own, or none. The app keeps its own copy, so the alarm still has
   its sound if the file is removed.
 - Snooze and Dismiss are on the lock screen, and in the notification while you use the phone.
-- For all alarms together: how long a snooze is, when an unanswered alarm stops, and whether it starts quietly.
+- For all alarms together: how long a snooze is, when an unanswered alarm stops, and whether it starts quietly, which
+  it does unless you change that.
 
 ## Home Assistant
 
@@ -70,9 +76,12 @@ which has the first of their times.
 
 ### What the sensor has
 
-- The time of the next ring. After a snooze, that is when the snooze ends.
+- The time of the next alarm, as soon as you save it or turn it on. A snooze doesn't change it: the sensor only has
+  the times you set, not when a snooze ends.
 - While an alarm rings, and for 90 seconds from when it started, the time of that alarm. This gives automations that
-  look at the clock once a minute the time to see it.
+  look at the clock once a minute the time to see it. If you change an alarm in the meantime, that is sent at once.
+- After you skip an alarm, the one that follows it. With **Skip in the sensor at once** off in the settings, the
+  sensor keeps the skipped time until 90 seconds after it, so automations still run then.
 - `1970-01-01 00:00:01` (UTC) when no alarm is on, because a date and time helper can't be empty.
 
 If Home Assistant can't be reached, the app tries again until it can, and the list says so.
@@ -121,6 +130,16 @@ and so also the alarms of this app. If you use both, give them different sensors
 What no app can do anything about: a phone that is off doesn't ring, and neither does an app after **Force stop** in
 Android's settings, until you open it again.
 
+## Backup
+
+The alarms, their sounds and the settings are part of Android's own backup, and move along when you set up a new
+phone. Because the token for Home Assistant is one of the settings, the backup in your Google account needs a screen
+lock, with which Android encrypts it. Sound files larger than 2 MB are not in that one: such an alarm rings with the
+phone's alarm sound.
+
+**On the new phone, open the app once.** Android lets no app set alarms before that. Turn off the alarms on the old
+phone, if you keep it: both would ring, and both would set the sensor.
+
 ## Permissions and settings
 
 The main screen shows a warning, with a button to fix it, for anything that can stop an alarm:
@@ -138,7 +157,8 @@ The main screen shows a warning, with a button to fix it, for anything that can 
 
 ## Privacy
 
-The app talks to your Home Assistant, and to GitHub to look for updates. Nothing else. The token stays on the phone.
+The app talks to your Home Assistant, and to GitHub to look for updates. Nothing else. The token stays on the phone, and in
+its encrypted backup.
 
 ## Requirements
 

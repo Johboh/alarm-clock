@@ -89,6 +89,8 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     debugImplementation("androidx.compose.ui:ui-tooling:1.13.1")
+    // Moving the alarms in the list by hand.
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")

@@ -20,7 +20,7 @@ class AlarmsTest {
     private val store = object : AlarmStore {
         val rows = MutableStateFlow(emptyMap<Long, Alarm>())
         override fun observeAll(): Flow<List<Alarm>> = rows.map { it.values.toList() }
-        override suspend fun all() = rows.value.values.toList()
+        override suspend fun all() = rows.value.values.sortedBy { it.position }
         override suspend fun get(id: Long) = rows.value[id]
         override suspend fun insert(alarm: Alarm): Long {
             val id = (rows.value.keys.maxOrNull() ?: 0) + 1
@@ -49,6 +49,7 @@ class AlarmsTest {
     private val rang = mutableListOf<Long>()
     private val missed = mutableListOf<Long>()
     private var changes = 0
+    private var lastByUser: Boolean? = null
     private val alarms = Alarms(
         store,
         scheduler,
@@ -59,8 +60,9 @@ class AlarmsTest {
             override fun missed(alarm: Alarm, at: Long) {
                 missed += alarm.id
             }
-            override fun changed() {
+            override suspend fun changed(byUser: Boolean) {
                 changes++
+                lastByUser = byUser
             }
         },
         now = { now },
@@ -160,6 +162,107 @@ class AlarmsTest {
         assertEquals(ms("2026-12-25T07:10"), android[id])
         fire(id)
         assertEquals(ms("2026-12-26T07:00"), android[id])
+    }
+
+    @Test fun `a snooze leaves the ordinary time as it was`() = runBlocking {
+        val daily = add(7, 0, Days.EVERY_DAY).id
+        val once = add(7, 0).id
+        fire(daily)
+        fire(once)
+        assertEquals(ms("2026-12-26T07:00"), alarms.snooze(daily, 10)!!.nextAt)
+        assertNull(alarms.snooze(once, 10)!!.nextAt)
+        assertEquals("not a change of the user's plans", false, lastByUser)
+        // A restart in the middle of it.
+        android.clear()
+        now = at("2026-12-25T07:05")
+        alarms.reschedule()
+        assertEquals(mapOf(daily to ms("2026-12-25T07:10"), once to ms("2026-12-25T07:10")), android.toMap())
+        assertEquals(ms("2026-12-26T07:00"), alarms.get(daily)!!.nextAt)
+    }
+
+    @Test fun `skipping leaves out one time`() = runBlocking {
+        val id = add(7, 0, Days.WEEKDAYS).id
+        val skipped = alarms.skip(id, ms("2026-12-25T07:00"))!!
+        assertEquals(ms("2026-12-25T07:00"), skipped.skippedAt)
+        assertTrue(skipped.isSkipping(ms("2026-12-25T06:59")))
+        assertFalse(skipped.isSkipping(ms("2026-12-25T07:00")))
+        assertEquals(ms("2026-12-28T07:00"), android[id])
+        assertEquals(true, lastByUser)
+
+        // One at a time: a second tap changes nothing.
+        assertNull(alarms.skip(id, ms("2026-12-28T07:00")))
+        fire(id)
+        assertEquals(ms("2026-12-29T07:00"), android[id])
+        assertEquals(1, rang.size)
+        assertNull(alarms.get(id)!!.skippedAt)
+    }
+
+    @Test fun `a skip can be undone`() = runBlocking {
+        val id = add(7, 0, Days.WEEKDAYS).id
+        alarms.skip(id, ms("2026-12-25T07:00"))
+        assertNull(alarms.unskip(id)!!.skippedAt)
+        assertEquals(ms("2026-12-25T07:00"), android[id])
+        assertNull("nothing to undo", alarms.unskip(id))
+    }
+
+    @Test fun `skipping an alarm for once turns it off`() = runBlocking {
+        val id = add(7, 0).id
+        assertFalse(alarms.skip(id, ms("2026-12-25T07:00"))!!.enabled)
+        assertTrue(android.isEmpty())
+    }
+
+    @Test fun `a skip that comes too late does not take the next time`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        fire(id)
+        assertNull(alarms.skip(id, ms("2026-12-25T07:00")))
+        assertEquals(ms("2026-12-26T07:00"), android[id])
+    }
+
+    @Test fun `a skip survives a restart, a new name and another time zone, but not another time`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        val skipped = alarms.skip(id, ms("2026-12-25T07:00"))!!
+        alarms.reschedule()
+        assertEquals(skipped, alarms.get(id))
+        alarms.save(skipped.copy(label = "Work"))
+        assertEquals(ms("2026-12-26T07:00"), android[id])
+
+        now = now.withZoneSameInstant(ZoneId.of("America/New_York"))
+        alarms.reschedule()
+        assertEquals(ZonedDateTime.parse("2026-12-26T07:00-05:00").toInstant().toEpochMilli(), android[id])
+        assertEquals(ZonedDateTime.parse("2026-12-25T07:00-05:00").toInstant().toEpochMilli(), alarms.get(id)!!.skippedAt)
+        now = now.withZoneSameInstant(stockholm)
+
+        alarms.save(skipped.copy(hour = 8))
+        assertEquals(ms("2026-12-25T08:00"), android[id])
+    }
+
+    @Test fun `turning it off and on ends a skip`() = runBlocking {
+        val id = add(7, 0, Days.EVERY_DAY).id
+        alarms.skip(id, ms("2026-12-25T07:00"))
+        assertNull(alarms.setEnabled(id, false)!!.skippedAt)
+        assertEquals(ms("2026-12-25T07:00"), alarms.setEnabled(id, true)!!.nextAt)
+    }
+
+    @Test fun `the user's order is kept, and new alarms come last`() = runBlocking {
+        val (a, b, c) = List(3) { add(7, it).id }
+        alarms.reorder(listOf(c, a, b))
+        assertEquals(listOf(c, a, b), alarms.all().map { it.id })
+        alarms.save(alarms.get(c)!!.copy(hour = 9))
+        alarms.setEnabled(a, false)
+        val d = add(6, 0).id
+        assertEquals(listOf(c, a, b, d), alarms.all().map { it.id })
+    }
+
+    @Test fun `alarms from a backup are set, but old ones are not missed`() = runBlocking {
+        val once = add(7, 0).id
+        val daily = add(7, 0, Days.EVERY_DAY).id
+        val later = add(8, 0, Days.EVERY_DAY).id
+        android.clear()
+        now = at("2026-12-25T07:10")
+        alarms.reschedule(restored = true)
+        assertTrue(rang.isEmpty() && missed.isEmpty())
+        assertFalse(alarms.get(once)!!.enabled)
+        assertEquals(mapOf(daily to ms("2026-12-26T07:00"), later to ms("2026-12-25T08:00")), android.toMap())
     }
 
     @Test fun `ending a snooze`() = runBlocking {

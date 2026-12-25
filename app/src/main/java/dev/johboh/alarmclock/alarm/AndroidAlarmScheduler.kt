@@ -24,6 +24,21 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
         }
     }
 
+    /** Has [AlarmReceiver.ACTION_CHECK] sent at [at], or never if that is null. Not an alarm for the user to see. */
+    fun setCheck(at: Long?) {
+        val intent = PendingIntent.getBroadcast(
+            context,
+            0,
+            AlarmReceiver.intent(context, AlarmReceiver.ACTION_CHECK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        when {
+            at == null -> manager.cancel(intent)
+            canBeExact(context) -> manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+            else -> manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        }
+    }
+
     override fun cancel(id: Long) = manager.cancel(fireIntent(id))
 
     private fun fireIntent(id: Long) = PendingIntent.getBroadcast(

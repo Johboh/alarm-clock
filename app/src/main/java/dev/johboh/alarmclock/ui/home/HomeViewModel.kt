@@ -49,6 +49,19 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun skip(alarm: Alarm) {
+        viewModelScope.launch { alarm.nextAt?.let { container.alarms.skip(alarm.id, it) } }
+    }
+
+    fun unskip(alarm: Alarm) {
+        viewModelScope.launch { container.alarms.unskip(alarm.id) }
+    }
+
+    /** [ids] is the whole list, as it is to be. */
+    fun reorder(ids: List<Long>) {
+        viewModelScope.launch { container.alarms.reorder(ids) }
+    }
+
     fun cancelSnooze(alarm: Alarm) {
         viewModelScope.launch {
             container.alarms.cancelSnooze(alarm.id)
