@@ -3,7 +3,7 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
-## Unreleased
+## 0.5.1
 
 - If an alarm couldn't be sent to Home Assistant, the app now tries again as soon as your phone gets another connection, such as the Wi-Fi at home, mobile data or a VPN
 
