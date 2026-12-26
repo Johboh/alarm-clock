@@ -13,6 +13,8 @@ import dev.johboh.alarmclock.alarm.AppDatabase
 import dev.johboh.alarmclock.alarm.nextCheck
 import dev.johboh.alarmclock.alarm.upcoming
 import dev.johboh.alarmclock.hass.HassClient
+import dev.johboh.alarmclock.hass.HassNetwork
+import dev.johboh.alarmclock.hass.HassSent
 import dev.johboh.alarmclock.hass.HassSettings
 import dev.johboh.alarmclock.hass.HassSkip
 import dev.johboh.alarmclock.hass.HassSkipped
@@ -119,6 +121,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
             log.hass,
         )
     }
+
+    private val hassNetwork by lazy { HassNetwork(context, log.hass) }
 
     val updates by lazy {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -283,9 +287,25 @@ class AppContainer(private val context: Context) : AlarmEvents {
         syncHass()
     }
 
-    private suspend fun syncHass() {
-        if (HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) != 0L) return
-        hass.sync()
-        hassSkipped.send()
+    /** The phone has joined Wi-Fi, or left it, and Home Assistant couldn't be reached before that. */
+    suspend fun networkChanged(onWifi: Boolean) {
+        if (!unlocked || !hassNetwork.settled(onWifi)) return
+        log.hass.info("The phone is ${if (onWifi) "on" else "no longer on"} Wi-Fi. Tries again")
+        // If this fails too, the network may not have been ready: the next tries come soon again.
+        if (syncHass()?.waiting != false) HassWorker.start(context)
+    }
+
+    /** Null if it is too early for that, see [HassSync.HOLD_MS]. */
+    private suspend fun syncHass(): HassSent? {
+        if (HassSync.holdFor(settings.lastRangAt, System.currentTimeMillis()) != 0L) return null
+        return sendToHass()
+    }
+
+    /** Sends everything that Home Assistant doesn't have yet. What is left waits for [HassWorker], or for another network. */
+    suspend fun sendToHass(): HassSent {
+        val onWifi = hassNetwork.isOnWifi()
+        val sent = HassSent(hass.sync(), hassSkipped.send())
+        if (sent.waiting) hassNetwork.awaitChange(onWifi) else hassNetwork.stop()
+        return sent
     }
 }

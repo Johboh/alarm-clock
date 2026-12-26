@@ -111,7 +111,8 @@ The alarms of [other apps](#alarms-from-other-apps) can be told to Home Assistan
 The app looks what the sensor has whenever you open it, around every alarm, and every six hours. If somebody changed
 it there, or Home Assistant started with another time, the app puts it right.
 
-If Home Assistant can't be reached, the app tries again until it can, and the list says so.
+If Home Assistant can't be reached, the app tries again until it can, and the list says so. It also tries as soon as the
+phone joins a Wi-Fi network, so a change you made while you were out arrives when you come home.
 
 ### Automations
 

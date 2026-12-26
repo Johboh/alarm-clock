@@ -11,7 +11,7 @@ import dev.johboh.alarmclock.log.error
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 
-/** The time of an alarm has come, or that of a [ACTION_CHECK], or a button of a notification was tapped. */
+/** The time of an alarm has come, or that of a [ACTION_CHECK], a button of a notification was tapped, or the network is another. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, 0)
@@ -24,6 +24,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
                 ACTION_SKIP -> alarms.skip(id, at = intent.getLongExtra(EXTRA_AT, 0))
                 ACTION_CHECK -> check()
+                ACTION_ON_WIFI -> networkChanged(onWifi = true)
+                ACTION_OFF_WIFI -> networkChanged(onWifi = false)
             }
         }
     }
@@ -35,6 +37,10 @@ class AlarmReceiver : BroadcastReceiver() {
 
         /** Nothing rings, but there is something to show or to send: see [nextCheck]. */
         const val ACTION_CHECK = "dev.johboh.alarmclock.CHECK"
+
+        /** The phone has joined Wi-Fi, or left it, while something waits to be sent: see HassNetwork. */
+        const val ACTION_ON_WIFI = "dev.johboh.alarmclock.ON_WIFI"
+        const val ACTION_OFF_WIFI = "dev.johboh.alarmclock.OFF_WIFI"
         private const val EXTRA_ID = "id"
         private const val EXTRA_AT = "at"
 

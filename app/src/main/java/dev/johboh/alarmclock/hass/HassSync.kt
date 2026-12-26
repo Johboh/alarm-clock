@@ -149,19 +149,27 @@ class HassSync(
     }
 }
 
+/** What came of the [times] of the alarms, and of the last skip. */
+class HassSent(private val times: HassResult, private val skipped: HassResult) {
+    /** Home Assistant doesn't have everything yet, and another try can help. */
+    val waiting: Boolean
+        get() = times is HassResult.Failed && times.retry && times.pending || skipped is HassResult.Failed && skipped.retry
+
+    /** Home Assistant should have the times, but couldn't be asked. */
+    val unchecked: Boolean
+        get() = times is HassResult.Failed && times.retry && !times.pending
+}
+
 /** Runs [HassSync], [HassSkipped] and [HassSkip] in the background, again and again until Home Assistant has the time. */
 class HassWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = applicationContext.container
         container.others.look()
-        val result = container.hass.sync()
-        val skipped = container.hassSkipped.send()
+        val sent = container.sendToHass()
         container.hassSkip.check()
         container.log.flush()
         // Away from home there is no hurry if Home Assistant has the time: a few tries, in case the network was just not ready.
-        val again = skipped is HassResult.Failed && skipped.retry ||
-            result is HassResult.Failed && result.retry && (result.pending || runAttemptCount < 3)
-        return if (again) Result.retry() else Result.success()
+        return if (sent.waiting || sent.unchecked && runAttemptCount < 3) Result.retry() else Result.success()
     }
 
     companion object {
@@ -181,7 +189,7 @@ class HassWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 OneTimeWorkRequestBuilder<HassWorker>()
                     .setConstraints(online)
                     .setInitialDelay(wait, TimeUnit.MILLISECONDS)
-                    // 30 s, 60 s, 90 s, ... : away from home for ten hours, it still tries twice an hour.
+                    // 30 s, 60 s, 90 s, ... : away from home for ten hours, it still tries twice an hour. HassNetwork helps out.
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                     .build(),
             )
