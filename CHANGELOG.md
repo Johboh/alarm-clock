@@ -5,7 +5,7 @@ Changes that are not released yet go under `## Unreleased`, at the top.
 
 ## Unreleased
 
-- If an alarm couldn't be sent to Home Assistant while you were out, the app now sends it as soon as your phone joins your Wi-Fi at home
+- If an alarm couldn't be sent to Home Assistant, the app now tries again as soon as your phone gets another connection, such as the Wi-Fi at home, mobile data or a VPN
 
 ## 0.5.0
 

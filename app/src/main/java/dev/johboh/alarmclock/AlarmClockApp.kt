@@ -287,11 +287,12 @@ class AppContainer(private val context: Context) : AlarmEvents {
         syncHass()
     }
 
-    /** The phone has joined Wi-Fi, or left it, and Home Assistant couldn't be reached before that. */
-    suspend fun networkChanged(onWifi: Boolean) {
-        if (!unlocked || !hassNetwork.settled(onWifi)) return
-        log.hass.info("The phone is ${if (onWifi) "on" else "no longer on"} Wi-Fi. Tries again")
-        // If this fails too, the network may not have been ready: the next tries come soon again.
+    /** The phone has a new connection, of the kind [transport], and Home Assistant couldn't be reached before that. */
+    suspend fun networkChanged(transport: Int) {
+        if (!unlocked) return
+        hassNetwork.settle(transport)
+        log.hass.info("The phone has another connection (${LocalNetwork.connection(context)}). Tries again")
+        // If this fails too, it may not have been ready, such as a VPN that has to connect again: the next tries come soon.
         if (syncHass()?.waiting != false) HassWorker.start(context)
     }
 
@@ -301,11 +302,10 @@ class AppContainer(private val context: Context) : AlarmEvents {
         return sendToHass()
     }
 
-    /** Sends everything that Home Assistant doesn't have yet. What is left waits for [HassWorker], or for another network. */
+    /** Sends everything that Home Assistant doesn't have yet. What is left waits for [HassWorker], or for another connection. */
     suspend fun sendToHass(): HassSent {
-        val onWifi = hassNetwork.isOnWifi()
         val sent = HassSent(hass.sync(), hassSkipped.send())
-        if (sent.waiting) hassNetwork.awaitChange(onWifi) else hassNetwork.stop()
+        if (sent.waiting) hassNetwork.awaitChange() else hassNetwork.stop()
         return sent
     }
 }

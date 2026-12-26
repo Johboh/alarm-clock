@@ -112,7 +112,7 @@ The app looks what the sensor has whenever you open it, around every alarm, and 
 it there, or Home Assistant started with another time, the app puts it right.
 
 If Home Assistant can't be reached, the app tries again until it can, and the list says so. It also tries as soon as the
-phone joins a Wi-Fi network, so a change you made while you were out arrives when you come home.
+phone gets another connection, such as the Wi-Fi at home, mobile data or a VPN.
 
 ### Automations
 

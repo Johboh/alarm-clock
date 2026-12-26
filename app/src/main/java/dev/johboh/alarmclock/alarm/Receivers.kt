@@ -11,7 +11,7 @@ import dev.johboh.alarmclock.log.error
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 
-/** The time of an alarm has come, or that of a [ACTION_CHECK], a button of a notification was tapped, or the network is another. */
+/** The time of an alarm has come, or that of a [ACTION_CHECK], a button of a notification was tapped, or the phone has another connection. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, 0)
@@ -24,8 +24,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
                 ACTION_SKIP -> alarms.skip(id, at = intent.getLongExtra(EXTRA_AT, 0))
                 ACTION_CHECK -> check()
-                ACTION_ON_WIFI -> networkChanged(onWifi = true)
-                ACTION_OFF_WIFI -> networkChanged(onWifi = false)
+                ACTION_NETWORK -> networkChanged(intent.getIntExtra(EXTRA_TRANSPORT, 0))
             }
         }
     }
@@ -38,14 +37,18 @@ class AlarmReceiver : BroadcastReceiver() {
         /** Nothing rings, but there is something to show or to send: see [nextCheck]. */
         const val ACTION_CHECK = "dev.johboh.alarmclock.CHECK"
 
-        /** The phone has joined Wi-Fi, or left it, while something waits to be sent: see HassNetwork. */
-        const val ACTION_ON_WIFI = "dev.johboh.alarmclock.ON_WIFI"
-        const val ACTION_OFF_WIFI = "dev.johboh.alarmclock.OFF_WIFI"
+        /** The phone has another connection, while something waits to be sent: see HassNetwork. */
+        private const val ACTION_NETWORK = "dev.johboh.alarmclock.NETWORK"
+        private const val EXTRA_TRANSPORT = "transport"
         private const val EXTRA_ID = "id"
         private const val EXTRA_AT = "at"
 
         fun intent(context: Context, action: String, id: Long = 0, at: Long = 0): Intent =
             Intent(context, AlarmReceiver::class.java).setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_AT, at)
+
+        /** That there is a connection of the kind [transport], one of NetworkCapabilities. */
+        fun networkIntent(context: Context, transport: Int): Intent =
+            Intent(context, AlarmReceiver::class.java).setAction(ACTION_NETWORK).setIdentifier("$transport").putExtra(EXTRA_TRANSPORT, transport)
     }
 }
 
