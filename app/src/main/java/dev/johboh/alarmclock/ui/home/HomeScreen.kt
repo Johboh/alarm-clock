@@ -102,7 +102,7 @@ fun HomeScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit, onOpenSettings: () -> 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Alarm Clock") },
+                title = { Text("HAlarm Clock") },
                 actions = {
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 },

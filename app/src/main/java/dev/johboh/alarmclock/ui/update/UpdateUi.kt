@@ -26,7 +26,7 @@ import dev.johboh.alarmclock.ui.settings.SettingsSwitch
 import dev.johboh.alarmclock.update.ReleaseNote
 import dev.johboh.alarmclock.update.Updates
 
-/** "Alarm Clock x is available", with what is new: Update or Later. Shown over any screen. */
+/** "HAlarm Clock x is available", with what is new: Update or Later. Shown over any screen. */
 @Composable
 fun UpdateDialog(updates: Updates) {
     val state by updates.state.collectAsStateWithLifecycle()
@@ -37,7 +37,7 @@ fun UpdateDialog(updates: Updates) {
         title = { Text("Update available") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Alarm Clock ${release.versionName} is available. You have ${updates.currentVersion}.")
+                Text("HAlarm Clock ${release.versionName} is available. You have ${updates.currentVersion}.")
                 if (release.isBeta) Text("This is a beta, with changes that are not released yet. You can't go back to an older version.")
                 if (release.changes.isNotEmpty()) WhatsNew(release.changes)
                 Text(
@@ -83,7 +83,7 @@ fun UpdatesGroup(updates: Updates, betas: Boolean, onBetas: (Boolean) -> Unit, c
     SettingsGroup("Updates") {
         val state by updates.state.collectAsStateWithLifecycle()
         Text(
-            "Alarm Clock ${updates.currentVersion}",
+            "HAlarm Clock ${updates.currentVersion}",
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
         )

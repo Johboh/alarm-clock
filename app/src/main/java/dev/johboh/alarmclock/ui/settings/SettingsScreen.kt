@@ -65,7 +65,7 @@ fun SettingsScreen(
                 icon = Icons.Outlined.Notifications,
             )
         }
-        SettingsGroup("Alarm Clock") {
+        SettingsGroup("HAlarm Clock") {
             SettingsChoice(
                 "Dark mode",
                 darkMode,

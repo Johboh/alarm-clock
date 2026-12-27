@@ -5,6 +5,7 @@ Changes that are not released yet go under `## Unreleased`, at the top.
 
 ## Unreleased
 
+- The app is now called HAlarm Clock, and its icon has the blue of Home Assistant
 - On the page for the connection to Home Assistant, you can now test the connection before you save it. If you leave without saving, or save without a test, the app asks first
 - If you haven't set up Home Assistant yet, an alarm with a house now says so. The house is grey, and no longer red as if something went wrong
 

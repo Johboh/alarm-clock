@@ -169,7 +169,7 @@ class Updates(
 
     private fun InstallEvent.text(): String = when (this) {
         InstallEvent.Confirming -> "Android asks you to confirm the update"
-        InstallEvent.NeedsPermission -> "Allow Alarm Clock to install apps, then tap Update again"
+        InstallEvent.NeedsPermission -> "Allow HAlarm Clock to install apps, then tap Update again"
         InstallEvent.Cancelled -> "The update was cancelled"
         is InstallEvent.Failed -> "The update failed: $message"
     }

@@ -1,4 +1,4 @@
-# Alarm Clock
+# HAlarm Clock
 
 An alarm clock for Android that can tell [Home Assistant](https://www.home-assistant.io/) when it will ring, so
 that the lights, the heating or the coffee can be ready when you wake up.
@@ -17,7 +17,7 @@ open it. Android asks once if your browser may install apps.
 
 When you open the app, it looks for a newer release here, at most once an hour, shows what is new and can install
 it. A setting turns that off. The app checks that the download is complete, newer, and signed with the same key as
-the app you have. Android asks once if Alarm Clock may install apps.
+the app you have. Android asks once if HAlarm Clock may install apps.
 
 To try new changes before they are released, choose Beta in the settings, under **About and updates**. You then
 get the betas and the releases, whichever is newest. Android can't go back to an older version: if you choose Stable

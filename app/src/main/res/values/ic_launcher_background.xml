@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#2B3A8C</color>
+    <!-- The blue of Home Assistant. -->
+    <color name="ic_launcher_background">#18BCF2</color>
 </resources>
