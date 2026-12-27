@@ -1,0 +1,33 @@
+HAlarm Clock is an alarm clock that can tell your Home Assistant when it will ring. So the lights, the heating or the coffee can be ready when you wake up.
+
+It does what an alarm clock should do, and rings at exactly the time you set. What is special is a switch on every alarm: turn it on, and a date and time sensor in your Home Assistant always gets the time of the next alarm. What happens then is up to your own automations.
+
+ALARMS
+• Ring once, every day, on weekdays, or on any days you choose
+• Skip the next time of a repeating alarm, and get it back with one tap
+• Use a sound of the phone, or a file of your own
+• Start quietly and get louder, with or without vibration
+• Choose how long a snooze is, and when an alarm that nobody answers stops
+• Large buttons for snooze and dismiss, also on the lock screen
+• Alarms still ring after the phone was restarted
+• Light and dark mode
+
+HOME ASSISTANT
+• Choose for each alarm whether Home Assistant should know about it
+• A house on the alarm shows if Home Assistant has its time
+• Home Assistant can skip an alarm, for example when you are already up
+• Home Assistant can know which alarm was skipped, so it can still turn on the lights
+• The time follows a snooze
+• Alarms from other apps on the phone can be included too
+• If your home can't be reached, the app tries again later. Your alarm rings with or without a connection
+• A log shows what was sent, and what went wrong
+
+WHAT YOU NEED
+The alarm clock works without Home Assistant. To connect it, you need your own Home Assistant that your phone can reach, an access token, and a date and time helper. The app helps you test the connection, and there is a step-by-step guide on the project's page.
+
+PRIVACY
+No account, no ads and no analytics. The app sends the times of your alarms only to your own Home Assistant, and only if you set that up.
+
+The app is open source: https://github.com/Johboh/alarm-clock
+
+HAlarm Clock is an independent project. It is not made by, or connected to, Home Assistant or the Open Home Foundation.
