@@ -226,7 +226,6 @@ class HassSkippedTest {
         assertNull(store.status.value[NEXT]!!.error)
         assertEquals(HassResult.Ok, contact())
         assertEquals(listOf("INFO"), log.map { it.substringBefore(' ') })
-        assertEquals(HassResult.Missing, runBlocking { skipped.send(test = true) })
         // From when it is there.
         home.times[SKIPPED] = null
         contact()
@@ -270,13 +269,5 @@ class HassSkippedTest {
             assertFalse((runBlocking { skipped.send() } as HassResult.Failed).retry)
             assertEquals(before, home.bodies.size)
         }
-    }
-
-    @Test fun `a test only looks if the sensor is there, and right`() {
-        add()
-        assertEquals(HassResult.Ok, runBlocking { skipped.send(test = true) })
-        assertEquals(emptyList<Long>(), home.sent(SKIPPED))
-        home.hasTime = false
-        assertFalse((runBlocking { skipped.send(test = true) } as HassResult.Failed).retry)
     }
 }

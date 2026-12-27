@@ -47,15 +47,14 @@ class HassSkipped(
         if (report() == done) setReport(result)
     }
 
-    /** Sends the last skip, if Home Assistant doesn't know it yet. With [test] it also looks if the helper is there. */
-    suspend fun send(test: Boolean = false): HassResult = mutex.withLock {
-        val waiting = report()?.takeIf { !it.sent }
-        if (waiting == null && !test) return HassResult.Ok
+    /** Sends the last skip, if Home Assistant doesn't know it yet. */
+    suspend fun send(): HassResult = mutex.withLock {
+        val waiting = report()?.takeIf { !it.sent } ?: return HassResult.Ok
         val config = config()
         val entity = config.skippedEntityId
         if (!config.complete || entity.isEmpty()) {
             // Not wanted, and too late once it is.
-            waiting?.let { finish(it, null) }
+            finish(waiting, null)
             return HassResult.Ok
         }
         if (entity == config.skipEntityId || entity in config.nextEntities(alarms())) {
@@ -63,8 +62,6 @@ class HassSkipped(
             line(LogLevel.ERROR, message)
             return HassResult.Failed(message, retry = false)
         }
-        if (waiting == null) return client.readOptional(config, entity).result
-
         val result = client.sendOptional(config, entity, waiting.time)
         val time = if (waiting.time == NO_ALARM) "no alarm, as the skip was undone" else "${logTime(waiting.time * 1000)}, which is skipped"
         when (result) {

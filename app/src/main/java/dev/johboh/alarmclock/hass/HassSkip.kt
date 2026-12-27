@@ -81,8 +81,7 @@ class HassSkip(
     private var lastResult: HassResult = HassResult.Ok
     private var lastLine: String? = null
 
-    /** With [test] it also looks when there is nothing to skip, to find out if the helper is there. */
-    suspend fun check(test: Boolean = false): HassResult = mutex.withLock {
+    suspend fun check(): HassResult = mutex.withLock {
         val config = store.config.value
         val entity = config.skipEntityId
         if (!config.complete || entity.isEmpty()) return HassResult.Ok
@@ -94,11 +93,11 @@ class HassSkip(
             return HassResult.Failed(message, retry = false)
         }
         val next = published.filter { alarm -> alarm.enabled && alarm.ringsAt.let { it != null && it > nowMs() } }.minByOrNull { it.ringsAt!! }
-        if (!test && next == null && others().isEmpty()) return HassResult.Ok
+        if (next == null && others().isEmpty()) return HassResult.Ok
 
         // Several things can ask for this at the same moment. Just before an alarm every try counts.
         val soon = next != null && next.ringsAt!! - nowMs() <= SKIP_CHECKS_MS.max() + 60_000
-        if (!test && nowMs() - askedAt in 0..FRESH_MS && (lastResult !is HassResult.Failed || !soon)) return lastResult
+        if (nowMs() - askedAt in 0..FRESH_MS && (lastResult !is HassResult.Failed || !soon)) return lastResult
 
         val (seconds, result) = client.readOptional(config, entity)
         askedAt = nowMs()

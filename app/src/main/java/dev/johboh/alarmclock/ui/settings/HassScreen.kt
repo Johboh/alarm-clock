@@ -1,9 +1,11 @@
 package dev.johboh.alarmclock.ui.settings
 
 import android.app.Application
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -13,11 +15,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,16 +41,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.johboh.alarmclock.container
+import dev.johboh.alarmclock.hass.HassCheck
 import dev.johboh.alarmclock.hass.HassConfig
 import dev.johboh.alarmclock.hass.HassResult
-import dev.johboh.alarmclock.hass.HassWorker
-import dev.johboh.alarmclock.hass.NO_ALARM
 import dev.johboh.alarmclock.system.LocalNetwork
-import dev.johboh.alarmclock.ui.formatDayAndTime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** With the names of the sensors, as typed, made into ids. */
@@ -56,61 +58,83 @@ private fun HassConfig.withIds() = copy(
     skippedEntityId = HassConfig.entity(skippedEntityId),
 )
 
-class HassViewModel(private val app: Application) : AndroidViewModel(app) {
+/** Something to ask before the page is left. */
+enum class HassQuestion { DISCARD, UNTESTED, FAILED, REMOVE }
+
+class HassViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app.container
     private val store = container.hassSettings
+    private val saved = store.config.value
 
-    val status = store.status
-    var form by mutableStateOf(store.config.value)
-        private set
-    var working by mutableStateOf(false)
+    var form by mutableStateOf(saved)
         private set
 
-    /** What came of the last test. */
-    var result by mutableStateOf<HassResult?>(null)
+    val isDirty: Boolean get() = form.withIds() != saved
+
+    /** To save it like this takes away the connection that there is. */
+    val removes: Boolean get() = form.isEmpty && !saved.isEmpty
+
+    /** What came of the test of [form], if there was one since it was changed. */
+    var check by mutableStateOf<HassCheck?>(null)
         private set
 
-    /** Sensors that Home Assistant doesn't have, and that needn't be there. */
-    var missing by mutableStateOf(emptyList<String>())
+    /** Why [form] can't be tested or saved. */
+    var mistake by mutableStateOf<String?>(null)
         private set
+    var question by mutableStateOf<HassQuestion?>(null)
+
+    private var testing by mutableStateOf<Job?>(null)
+    val isTesting: Boolean get() = testing != null
 
     fun update(change: (HassConfig) -> HassConfig) {
         form = change(form)
-        result = null
+        stopTest()
+        check = null
+        mistake = null
     }
 
-    fun saveAndTest() {
-        working = true
-        result = null
-        form = form.withIds()
-        store.save(form)
-        container.log.hass.info(
-            "Settings saved: ${form.url}, ${form.entityId}, " + form.skipEntityId.ifEmpty { "no sensor for skipping" } + ", " +
-                form.skippedEntityId.ifEmpty { "no sensor for the skipped alarm" },
-        )
-        viewModelScope.launch {
-            val sync = container.hass.sync(test = true)
-            val optional = if (sync is HassResult.Failed) {
-                emptyMap()
-            } else {
-                mapOf(form.skipEntityId to container.hassSkip.check(test = true), form.skippedEntityId to container.hassSkipped.send(test = true))
-            }
-            val outcome = (listOf(sync) + optional.values).firstOrNull { it is HassResult.Failed } ?: HassResult.Ok
-            missing = optional.filterValues { it == HassResult.Missing }.keys.toList()
-            // The app is to look for a skip before the next alarm.
-            container.changed(byUser = true)
-            // No contact now: goes on trying in the background.
-            if (outcome is HassResult.Failed && outcome.retry) HassWorker.start(app)
-            result = outcome
-            working = false
+    fun test() {
+        val config = form.withIds()
+        check = null
+        mistake = config.mistake ?: "Fill in the address and the access token first".takeIf { config.isEmpty }
+        if (mistake != null) return
+        testing = viewModelScope.launch {
+            check = container.testConnection(config)
+            testing = null
         }
     }
 
-    fun remove() {
-        form = HassConfig()
-        store.save(form)
-        container.log.hass.info("Settings removed")
-        result = null
+    private fun stopTest() {
+        testing?.cancel()
+        testing = null
+    }
+
+    /** Saves [form], or asks first. */
+    fun trySave(onDone: () -> Unit) {
+        mistake = form.withIds().mistake
+        if (mistake != null) return
+        when {
+            removes -> question = HassQuestion.REMOVE
+            form.isEmpty || check?.result == HassResult.Ok -> save(onDone)
+            else -> question = if (check == null) HassQuestion.UNTESTED else HassQuestion.FAILED
+        }
+    }
+
+    fun save(onDone: () -> Unit) {
+        stopTest()
+        val config = form.withIds()
+        store.save(config)
+        container.log.hass.info(
+            if (config.isEmpty) {
+                "Settings saved: no connection"
+            } else {
+                "Settings saved: ${config.url}, ${config.entityId}, " + config.skipEntityId.ifEmpty { "no sensor for skipping" } + ", " +
+                    config.skippedEntityId.ifEmpty { "no sensor for the skipped alarm" }
+            },
+        )
+        // Goes on after the page is closed.
+        container.appScope.launch { container.connectionSaved() }
+        onDone()
     }
 }
 
@@ -120,17 +144,19 @@ class HassViewModel(private val app: Application) : AndroidViewModel(app) {
 fun HassScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val viewModel = viewModel { HassViewModel(context.applicationContext as Application) }
-    val status by viewModel.status.collectAsStateWithLifecycle()
     val form = viewModel.form
     var showToken by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
+
+    fun back() = if (viewModel.isDirty) viewModel.question = HassQuestion.DISCARD else onBack()
+    BackHandler(enabled = viewModel.isDirty) { viewModel.question = HassQuestion.DISCARD }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Home Assistant") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
             )
         },
@@ -139,6 +165,8 @@ fun HassScreen(onBack: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // The keyboard covers the navigation bar, which is part of the padding already.
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -161,10 +189,13 @@ fun HassScreen(onBack: () -> Unit) {
                 supportingText = {
                     Text(
                         when {
-                            form.address.isBlank() -> "If you leave out http:// and the port, the app uses http and port 8123."
+                            viewModel.removes -> "If you save without an address and a token, the connection is removed."
+                            form.address.isBlank() -> "For example homeassistant.local or https://home.example.com"
                             url == null -> "This doesn't look like an address"
                             !url.isHttps && !LocalNetwork.isLocal(url.toString()) -> "The connection to $url is not encrypted, so others may be able to read what is sent. Use https:// instead."
-                            else -> url.toString()
+                            // Something was added to what is typed, such as the port.
+                            url.toString().trimEnd('/') != form.address.trim().trimEnd('/') -> "This becomes $url"
+                            else -> ""
                         },
                     )
                 },
@@ -191,7 +222,7 @@ fun HassScreen(onBack: () -> Unit) {
                 supportingText = {
                     Text(
                         if (HassConfig.isEntity(entity)) {
-                            "The app sets $entity to the time of your next alarm. An alarm can also have a sensor of its own."
+                            becomes(form.entityId) + "The app sets this sensor to the time of your next alarm. An alarm can also have a sensor of its own."
                         } else {
                             "This has to be a date and time sensor, for example ${HassConfig.DEFAULT_ENTITY}"
                         },
@@ -208,7 +239,7 @@ fun HassScreen(onBack: () -> Unit) {
                 onChange = { value -> viewModel.update { it.copy(skipEntityId = value) } },
                 example = HassConfig.DEFAULT_SKIP_ENTITY,
                 others = listOf(entity, ids.skippedEntityId),
-                text = "When Home Assistant sets it to the time of an alarm, that alarm is skipped. If you have snoozed the alarm, the snooze " +
+                text = "When Home Assistant sets this sensor to the time of an alarm, that alarm is skipped. If you have snoozed the alarm, the snooze " +
                     "ends. The app checks this 2 minutes before an alarm, and again just before it rings.",
                 without = "Fill this in if you want Home Assistant to be able to skip an alarm.",
             )
@@ -218,34 +249,26 @@ fun HassScreen(onBack: () -> Unit) {
                 onChange = { value -> viewModel.update { it.copy(skippedEntityId = value) } },
                 example = HassConfig.DEFAULT_SKIPPED_ENTITY,
                 others = listOf(entity, ids.skipEntityId),
-                text = "When an alarm is skipped, by you or by Home Assistant, the app sets it to the time of that alarm.",
+                text = "When an alarm is skipped, by you or by Home Assistant, the app sets this sensor to the time of that alarm.",
                 without = "Fill this in if you want Home Assistant to know which alarm was skipped.",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = viewModel::saveAndTest,
-                    enabled = ids.complete && ids.skippingOk && url != null && !viewModel.working,
-                ) {
-                    Text(if (viewModel.working) "Testing…" else "Save and test")
+                OutlinedButton(onClick = viewModel::test, enabled = !viewModel.isTesting) {
+                    Text(if (viewModel.isTesting) "Testing…" else "Test connection")
                 }
-                if (form != HassConfig()) TextButton(onClick = viewModel::remove, enabled = !viewModel.working) { Text("Remove connection") }
+                Button(onClick = { viewModel.trySave(onBack) }, enabled = viewModel.isDirty) { Text("Save") }
             }
-            LaunchedEffect(viewModel.result) { if (viewModel.result != null) scroll.animateScrollTo(scroll.maxValue) }
-            when (val result = viewModel.result) {
-                null -> {}
-                is HassResult.Failed -> Text(
-                    result.message + if (result.retry) ". The app will keep trying." else ".",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                else -> Text(
-                    "The connection works. " + when (val sent = status[form.entityId]?.sent) {
-                        null, NO_ALARM -> "There is no alarm to tell Home Assistant about right now."
-                        else -> "Home Assistant knows about the alarm that rings ${formatDayAndTime(context, sent * 1000)}."
-                    } + if (viewModel.missing.isEmpty()) {
+            val check = viewModel.check
+            val failure = viewModel.mistake ?: (check?.result as? HassResult.Failed)?.message
+            LaunchedEffect(check, failure) { if (check != null || failure != null) scroll.animateScrollTo(scroll.maxValue) }
+            if (failure != null) {
+                Text("$failure.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+            } else if (check != null) {
+                Text(
+                    "The connection works." + (if (viewModel.isDirty) " Save your changes to use it." else "") + if (check.missing.isEmpty()) {
                         ""
                     } else {
-                        " It doesn't have ${viewModel.missing.joinToString(" or ")} yet, but you only need that for skipping alarms."
+                        " Home Assistant doesn't have ${check.missing.joinToString(" or ")} yet, but you only need that for skipping alarms."
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
@@ -253,7 +276,38 @@ fun HassScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    viewModel.question?.let { question ->
+        Question(
+            question,
+            onConfirm = {
+                viewModel.question = null
+                if (question == HassQuestion.DISCARD) onBack() else viewModel.save(onBack)
+            },
+            onDismiss = { viewModel.question = null },
+        )
+    }
 }
+
+@Composable
+private fun Question(question: HassQuestion, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val (title, text, confirm) = when (question) {
+        HassQuestion.DISCARD -> Triple("Discard your changes?", "What you have changed for the connection will not be saved.", "Discard")
+        HassQuestion.UNTESTED -> Triple("Save anyway?", "You haven't tested this connection, so it may not work.", "Save anyway")
+        HassQuestion.FAILED -> Triple("Save anyway?", "The test of this connection failed, so Home Assistant may not know about your alarms.", "Save anyway")
+        HassQuestion.REMOVE -> Triple("Remove the connection?", "Home Assistant won't know about your alarms any more, and can't skip them.", "Remove")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep editing") } },
+    )
+}
+
+/** What the name [typed] is made into, if that is something else: "Next alarm" is input_datetime.next_alarm. */
+private fun becomes(typed: String): String = HassConfig.entity(typed).let { if (it == typed.trim()) "" else "This becomes $it. " }
 
 /** A date and time sensor that can be left out. */
 @Composable
@@ -280,7 +334,7 @@ private fun OptionalSensor(
                 when {
                     id.isEmpty() -> "$without For example: $example"
                     taken -> "This sensor is already used for something else. Choose another one."
-                    ok -> "The app uses $id. $text"
+                    ok -> becomes(value) + text
                     else -> "This has to be a date and time sensor, for example $example"
                 },
             )

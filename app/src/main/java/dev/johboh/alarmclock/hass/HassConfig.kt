@@ -26,6 +26,19 @@ data class HassConfig(
 ) {
     val complete: Boolean get() = address.isNotBlank() && token.isNotBlank() && isEntity(entityId)
 
+    /** There is no connection, and none is wanted. */
+    val isEmpty: Boolean get() = address.isBlank() && token.isBlank()
+
+    /** Why it can't be used like this, for the user, or null. */
+    val mistake: String? get() = when {
+        !isEntity(entityId) || !skippingOk -> "One of the sensors isn't right yet"
+        isEmpty -> null
+        address.isBlank() -> "The address is missing"
+        url == null -> "The address doesn't look like one"
+        token.isBlank() -> "The access token is missing"
+        else -> null
+    }
+
     /** Whether the helpers for skipping are right: none, or one that isn't used for anything else. */
     val skippingOk: Boolean get() = listOf(skipEntityId, skippedEntityId).filter { it.isNotEmpty() }
         .let { ids -> ids.all(::isEntity) && ids.distinct().size == ids.size && entityId !in ids }

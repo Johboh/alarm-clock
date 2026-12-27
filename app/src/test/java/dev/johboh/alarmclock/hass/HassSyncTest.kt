@@ -46,9 +46,9 @@ class HassSyncTest {
     }
 
     /** A minute after the last time, unless it is to be [atOnce]. */
-    private fun run(test: Boolean = false, atOnce: Boolean = false) = runBlocking {
+    private fun run(atOnce: Boolean = false) = runBlocking {
         if (!atOnce) now += 60_000
-        sync.sync(test)
+        sync.sync()
     }
 
     private fun failed() = run() as HassResult.Failed
@@ -88,12 +88,10 @@ class HassSyncTest {
         assertEquals(emptyList<String>(), publishErrors(alarms, store.config.value, store.status.value, others))
     }
 
-    @Test fun `the same time is not sent twice, except as a test`() {
+    @Test fun `the same time is not sent twice`() {
         run()
         run()
         assertEquals(1, bodies.size)
-        run(test = true)
-        assertEquals(2, bodies.size)
     }
 
     @Test fun `it looks if Home Assistant still has the time, but not again at the same moment`() {
@@ -157,19 +155,11 @@ class HassSyncTest {
     @Test fun `the token is never in the log`() {
         run()
         fake.answer = MockResponse(code = 401)
-        run(test = true)
+        run()
         store.save(store.config.value.copy(token = "sec\nret"))
-        run(test = true)
+        run()
         assertEquals(3, log.size)
         assertTrue(log.none { "secret" in it || "sec\n" in it })
-    }
-
-    @Test fun `a test works without any alarm`() {
-        alarms = emptyList()
-        assertEquals(HassResult.Ok, run())
-        assertTrue(bodies.isEmpty())
-        assertEquals(HassResult.Ok, run(test = true))
-        assertEquals(NO_ALARM, home[ALL])
     }
 
     @Test fun `an alarm with its own sensor goes there`() {

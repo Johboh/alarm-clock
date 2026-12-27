@@ -46,10 +46,9 @@ class HassSync(
 
     /**
      * Sends the times that Home Assistant doesn't have yet, and looks if it still has the others: somebody can
-     * have changed them there, and some helpers start with a time of their own. With [test] it sends all of them,
-     * and that of the helper in the settings even if no alarm uses it. Returns the worst failure, if any.
+     * have changed them there, and some helpers start with a time of their own. Returns the worst failure, if any.
      */
-    suspend fun sync(test: Boolean = false): HassResult = mutex.withLock {
+    suspend fun sync(): HassResult = mutex.withLock {
         val config = store.config.value
         if (!config.complete) return HassResult.Ok
         // A helper that has no time any more, and that no alarm uses, is of no interest.
@@ -57,17 +56,17 @@ class HassSync(
         val alarms = alarms()
         val others = others()
         val used = alarms.mapNotNull { it.publishedTo(config) }.toSet() + if (others.isEmpty()) emptySet() else setOf(config.entityId)
-        val times = timesToPublish(alarms, config, if (test) known + config.entityId else known, others)
+        val times = timesToPublish(alarms, config, known, others)
         // Forgets the errors of helpers that are gone.
         store.setStatus(store.status.value.filterKeys { it in times })
 
         var failure: HassResult.Failed? = null
         for ((entity, time) in times) {
             // Several things can ask for this at the same moment.
-            val fresh = tries[entity]?.takeIf { !test && it.config == config && it.time == time && now() - it.at in 0..FRESH_MS }
+            val fresh = tries[entity]?.takeIf { it.config == config && it.time == time && now() - it.at in 0..FRESH_MS }
             val result = when {
                 fresh != null -> fresh.result
-                !test && store.status.value[entity]?.sent == time -> check(config, entity, time)
+                store.status.value[entity]?.sent == time -> check(config, entity, time)
                 else -> send(config, entity, time, entity in used)
             }
             if (fresh == null) tries[entity] = Try(config, time, now(), result)

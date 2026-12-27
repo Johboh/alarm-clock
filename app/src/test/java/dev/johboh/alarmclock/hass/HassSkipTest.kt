@@ -84,9 +84,9 @@ class HassSkipTest {
         MockResponse(code = 200, body = """{"entity_id": "$SKIP", "state": "$state", "attributes": {$attributes}}""")
 
     /** Some time later, unless it is to be [atOnce]. */
-    private fun check(test: Boolean = false, atOnce: Boolean = false): HassResult = runBlocking {
+    private fun check(atOnce: Boolean = false): HassResult = runBlocking {
         if (!atOnce) now = now.plusSeconds(10)
-        skip.check(test)
+        skip.check()
     }
 
     private fun next(id: Long) = scheduler.times[id]
@@ -268,7 +268,6 @@ class HassSkipTest {
     @Test fun `without the sensor all goes on`() {
         val id = add(7, 0)
         assertEquals(HassResult.Missing, check())
-        assertEquals(HassResult.Missing, check(test = true))
         repeat(3) { check() }
         assertEquals("told once", 1, log.size)
         assertEquals(ms("2026-12-26T07:00:00"), next(id))
@@ -276,7 +275,7 @@ class HassSkipTest {
         // Not wanted at all.
         val asked = server.requestCount
         store.save(store.config.value.copy(skipEntityId = ""))
-        assertEquals(HassResult.Ok, check(test = true))
+        assertEquals(HassResult.Ok, check())
         assertEquals(asked, server.requestCount)
     }
 
@@ -284,7 +283,7 @@ class HassSkipTest {
         val id = add(7, 0)
         has("2026-12-26 07:00:00")
         store.save(store.config.value.copy(skipEntityId = HassConfig.DEFAULT_ENTITY))
-        assertFalse((check(test = true) as HassResult.Failed).retry)
+        assertFalse((check() as HassResult.Failed).retry)
         store.save(store.config.value.copy(skipEntityId = "input_datetime.own"))
         runBlocking { alarms.save(alarms.get(id)!!.copy(entityId = "input_datetime.own")) }
         assertTrue(check() is HassResult.Failed)
@@ -295,7 +294,7 @@ class HassSkipTest {
     @Test fun `it has to have a date and a time`() {
         add(7, 0)
         answer = state("07:00:00", """"has_date": false, "has_time": true, "timestamp": 25200""")
-        assertEquals(HassResult.Failed("$SKIP has to be a helper with both date and time", retry = false), check(test = true))
+        assertEquals(HassResult.Failed("$SKIP has to be a helper with both date and time", retry = false), check())
     }
 
     @Test fun `it only looks when there is an alarm that can be skipped`() {

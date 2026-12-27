@@ -12,14 +12,18 @@ import dev.johboh.alarmclock.alarm.AndroidAlarmScheduler
 import dev.johboh.alarmclock.alarm.AppDatabase
 import dev.johboh.alarmclock.alarm.nextCheck
 import dev.johboh.alarmclock.alarm.upcoming
+import dev.johboh.alarmclock.hass.HassCheck
 import dev.johboh.alarmclock.hass.HassClient
+import dev.johboh.alarmclock.hass.HassConfig
 import dev.johboh.alarmclock.hass.HassNetwork
+import dev.johboh.alarmclock.hass.HassResult
 import dev.johboh.alarmclock.hass.HassSent
 import dev.johboh.alarmclock.hass.HassSettings
 import dev.johboh.alarmclock.hass.HassSkip
 import dev.johboh.alarmclock.hass.HassSkipped
 import dev.johboh.alarmclock.hass.HassSync
 import dev.johboh.alarmclock.hass.HassWorker
+import dev.johboh.alarmclock.hass.test
 import dev.johboh.alarmclock.hass.whileRinging
 import dev.johboh.alarmclock.log.EventLog
 import dev.johboh.alarmclock.log.LogDatabase
@@ -225,6 +229,30 @@ class AppContainer(private val context: Context) : AlarmEvents {
         // Home Assistant is to have what the user has just set, and not to wait for an alarm that rang.
         if (byUser) settings.lastRangAt = 0
         refresh()
+    }
+
+    /** The user has saved another connection to Home Assistant, or none. */
+    suspend fun connectionSaved() {
+        changed(byUser = true)
+        if (!unlocked) return
+        syncHass()
+        // Before the next alarm.
+        hassSkip.check()
+    }
+
+    /** Tries [config] without saving it. */
+    suspend fun testConnection(config: HassConfig): HassCheck {
+        val check = hassClient.test(config, alarms.all())
+        val failed = check.result as? HassResult.Failed
+        val connection = LocalNetwork.connection(context)
+        if (failed == null) {
+            log.hass.info("Test of ${config.url}: works ($connection)")
+            return check
+        }
+        val hint = if (failed.retry) LocalNetwork.failureHint(context, config.url.toString()) else null
+        val message = failed.message + (hint?.let { ". $it" } ?: "")
+        log.hass.warn("Test of ${config.url}: $message ($connection)")
+        return check.copy(result = failed.copy(message = message))
     }
 
     private suspend fun skipForHass(alarm: Alarm, at: Long) {
