@@ -373,6 +373,11 @@ can use, and only the step that signs gets it:
 `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. To sign a build on your own computer, put
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in a file `keystore.properties` in this folder; git ignores it.
 
+## Privacy
+
+No account, no ads and no analytics. The app sends the times of your alarms only to your own Home Assistant, and only
+if you set that up. See the [privacy policy](PRIVACY.md).
+
 ## Licence
 
 [GNU Affero General Public License 3.0](LICENSE). Parts made by others are listed in
