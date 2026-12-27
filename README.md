@@ -266,6 +266,9 @@ whichever rings first: an alarm of yours that is for Home Assistant, or one from
 - An app that has had an alarm stays in the list, with **no known alarm** until it has one again.
 - An alarm that was never the next one can't be in the list. Android shows it as soon as those before it have rung or
   are turned off, and so before it rings.
+- The time is what the other app tells Android, and not every clock is exact there. Those of Samsung and Xiaomi have been
+  reported to be off: Samsung's by 5 minutes too early, Xiaomi's by an hour. If Home Assistant has the wrong time for
+  such an alarm, set it in this app instead, or in another clock such as Google's.
 - When such an alarm rings, the sensor keeps its time for 10 seconds more, as for your own.
 - Tap the alarm to open the app it is from. It can't be changed, turned off or skipped from here, and not by Home
   Assistant either: a skip sensor with its time does nothing, and the log says so.
