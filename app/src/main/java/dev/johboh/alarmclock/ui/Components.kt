@@ -74,7 +74,7 @@ fun WarningCard(
 
 /**
  * Marks an alarm that is for Home Assistant. Green: Home Assistant has it as the next alarm. Yellow: it has another
- * time. Red: it could not be asked or set. Grey: the alarm is off.
+ * time. Red: it could not be asked or set. Grey: the alarm is off, or Home Assistant is not set up.
  */
 @Composable
 fun HassHouse(state: PublishState, modifier: Modifier = Modifier) = Icon(
@@ -84,7 +84,7 @@ fun HassHouse(state: PublishState, modifier: Modifier = Modifier) = Icon(
         PublishState.SENT -> MaterialTheme.colorScheme.good
         PublishState.NOT_YET, PublishState.LATER -> MaterialTheme.colorScheme.waiting
         PublishState.FAILED -> MaterialTheme.colorScheme.error
-        PublishState.OFF -> MaterialTheme.colorScheme.outline
+        PublishState.NOT_SET_UP, PublishState.OFF -> MaterialTheme.colorScheme.outline
     },
     modifier = modifier,
 )
@@ -94,6 +94,7 @@ fun hassText(state: PublishState): String = when (state) {
     PublishState.NOT_YET -> "Home Assistant doesn't know about this alarm yet"
     PublishState.LATER -> "Another alarm rings before this one"
     PublishState.FAILED -> "There is a problem with Home Assistant"
+    PublishState.NOT_SET_UP -> "Home Assistant is not set up yet"
     PublishState.OFF -> "This alarm is off, so it isn't sent to Home Assistant"
 }
 

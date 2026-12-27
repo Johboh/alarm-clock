@@ -85,8 +85,9 @@ class HassConfigTest {
             listOf(PublishState.FAILED, PublishState.FAILED, PublishState.NOT_YET, PublishState.OFF, null),
             states(config, "input_datetime.all" to HassStatus(sent = 1_000, error = "No")),
         )
+        // Not a failure: nothing was tried.
         assertEquals(
-            listOf(PublishState.FAILED, PublishState.FAILED, PublishState.FAILED, PublishState.OFF, null),
+            listOf(PublishState.NOT_SET_UP, PublishState.NOT_SET_UP, PublishState.NOT_SET_UP, PublishState.OFF, null),
             states(config.copy(token = ""), "input_datetime.all" to HassStatus(sent = 1_000)),
         )
     }

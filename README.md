@@ -86,7 +86,7 @@ Open an alarm and turn on **Tell Home Assistant about this alarm**. In the list 
 | Green | This is the next alarm, and Home Assistant has its time. |
 | Yellow | Home Assistant has another time: that of an earlier alarm, or this one is on its way. |
 | Red | Home Assistant could not be reached, or refused. |
-| Grey | The alarm is off. |
+| Grey | The alarm is off, or Home Assistant is not set up yet. |
 
 Tap the house to see the sensor, what it has, and the [log](#log) of the contact with Home Assistant.
 

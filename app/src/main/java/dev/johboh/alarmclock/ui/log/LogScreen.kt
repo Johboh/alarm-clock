@@ -150,10 +150,13 @@ private fun HassCard(hass: HassOfAlarm, onOpenHass: () -> Unit) {
                 HassHouse(hass.state)
                 Text(hassText(hass.state), style = MaterialTheme.typography.titleMedium)
             }
-            Text("Sensor: ${hass.entity}", style = MaterialTheme.typography.bodyMedium)
-            Text(sensorText(context, hass.status, failed = hass.state == PublishState.FAILED), style = MaterialTheme.typography.bodyMedium)
-            val error = hass.status.error ?: "You haven't set up Home Assistant yet".takeIf { hass.state == PublishState.FAILED }
-            error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            if (hass.state == PublishState.NOT_SET_UP) {
+                Text("It won't know about this alarm until you set up the connection.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Text("Sensor: ${hass.entity}", style = MaterialTheme.typography.bodyMedium)
+                Text(sensorText(context, hass.status, failed = hass.state == PublishState.FAILED), style = MaterialTheme.typography.bodyMedium)
+                hass.status.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            }
             TextButton(onClick = onOpenHass, modifier = Modifier.align(Alignment.End)) { Text("Home Assistant settings") }
         }
     }

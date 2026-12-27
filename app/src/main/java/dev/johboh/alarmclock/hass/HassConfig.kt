@@ -119,6 +119,9 @@ enum class PublishState {
     /** The last contact with Home Assistant went wrong, so nobody knows what it has now. */
     FAILED,
 
+    /** The app doesn't know how to reach Home Assistant, and hasn't tried. */
+    NOT_SET_UP,
+
     /** The alarm is off. */
     OFF,
 }
@@ -154,7 +157,8 @@ private fun publishState(
 ): PublishState {
     val time = at / 1000
     return when {
-        !config.complete || status[entity]?.error != null -> PublishState.FAILED
+        !config.complete -> PublishState.NOT_SET_UP
+        status[entity]?.error != null -> PublishState.FAILED
         time != timesToPublish(alarms, config, others = others)[entity] -> PublishState.LATER
         time == status[entity]?.sent -> PublishState.SENT
         else -> PublishState.NOT_YET
