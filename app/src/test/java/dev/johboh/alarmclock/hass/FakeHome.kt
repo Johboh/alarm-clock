@@ -13,6 +13,9 @@ class FakeHome(vararg entities: String) : Dispatcher() {
     /** What each helper has, in epoch seconds. */
     val times = mutableMapOf<String, Long?>(*entities.map { it to null }.toTypedArray())
     var hasTime = true
+
+    /** The helpers that only have a date, even if [hasTime]. */
+    val dates = mutableSetOf<String>()
     var answer: MockResponse? = null
 
     /** What it was sent, also for helpers that aren't there. */
@@ -38,7 +41,7 @@ class FakeHome(vararg entities: String) : Dispatcher() {
             }
             entity in times -> MockResponse(
                 code = 200,
-                body = """{"entity_id": "$entity", "state": "x", "attributes": {"has_date": true, "has_time": $hasTime, "timestamp": ${times[entity]}.0}}""",
+                body = """{"entity_id": "$entity", "state": "x", "attributes": {"has_date": true, "has_time": ${hasTime && entity !in dates}, "timestamp": ${times[entity]}.0}}""",
             )
             else -> MockResponse(code = 404, body = """{"message": "Entity not found."}""")
         }

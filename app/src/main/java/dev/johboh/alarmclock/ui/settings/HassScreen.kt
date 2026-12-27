@@ -48,14 +48,15 @@ import dev.johboh.alarmclock.hass.HassCheck
 import dev.johboh.alarmclock.hass.HassConfig
 import dev.johboh.alarmclock.hass.HassResult
 import dev.johboh.alarmclock.system.LocalNetwork
+import dev.johboh.alarmclock.ui.CopySensorButton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** With the names of the sensors, as typed, made into ids. */
+/** Without spaces around the names of the sensors. */
 private fun HassConfig.withIds() = copy(
-    entityId = HassConfig.entity(entityId),
-    skipEntityId = HassConfig.entity(skipEntityId),
-    skippedEntityId = HassConfig.entity(skippedEntityId),
+    entityId = entityId.trim(),
+    skipEntityId = skipEntityId.trim(),
+    skippedEntityId = skippedEntityId.trim(),
 )
 
 /** Something to ask before the page is left. */
@@ -221,13 +222,11 @@ fun HassScreen(onBack: () -> Unit) {
                 label = { Text("Sensor for the next alarm") },
                 supportingText = {
                     Text(
-                        if (HassConfig.isEntity(entity)) {
-                            becomes(form.entityId) + "The app sets this sensor to the time of your next alarm. An alarm can also have a sensor of its own."
-                        } else {
-                            "This has to be a date and time sensor, for example ${HassConfig.DEFAULT_ENTITY}"
-                        },
+                        HassConfig.entityMistake(entity)
+                            ?: "The app sets this sensor to the time of your next alarm. An alarm can also have a sensor of its own.",
                     )
                 },
+                trailingIcon = copyButton(entity),
                 isError = !HassConfig.isEntity(entity),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 singleLine = true,
@@ -306,8 +305,9 @@ private fun Question(question: HassQuestion, onConfirm: () -> Unit, onDismiss: (
     )
 }
 
-/** What the name [typed] is made into, if that is something else: "Next alarm" is input_datetime.next_alarm. */
-private fun becomes(typed: String): String = HassConfig.entity(typed).let { if (it == typed.trim()) "" else "This becomes $it. " }
+/** For the end of a field, once [entity] is the name of a sensor. */
+private fun copyButton(entity: String): @Composable (() -> Unit)? =
+    if (HassConfig.isEntity(entity)) ({ CopySensorButton(entity) }) else null
 
 /** A date and time sensor that can be left out. */
 @Composable
@@ -321,7 +321,7 @@ private fun OptionalSensor(
     text: String,
     without: String,
 ) {
-    val id = HassConfig.entity(value)
+    val id = value.trim()
     val taken = id.isNotEmpty() && id in others
     val ok = id.isEmpty() || HassConfig.isEntity(id) && !taken
     OutlinedTextField(
@@ -334,11 +334,11 @@ private fun OptionalSensor(
                 when {
                     id.isEmpty() -> "$without For example: $example"
                     taken -> "This sensor is already used for something else. Choose another one."
-                    ok -> becomes(value) + text
-                    else -> "This has to be a date and time sensor, for example $example"
+                    else -> HassConfig.entityMistake(id, example) ?: text
                 },
             )
         },
+        trailingIcon = copyButton(id),
         isError = !ok,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
         singleLine = true,

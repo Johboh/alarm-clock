@@ -67,13 +67,15 @@ data class HassConfig(
         const val DEFAULT_PORT = 8123
         private const val DOMAIN = "input_datetime."
 
-        /** [typed] as an entity id: "Next alarm" and "next_alarm" are input_datetime.next_alarm too. Empty stays empty. */
-        fun entity(typed: String): String {
-            val id = typed.trim().lowercase().replace(Regex("[ -]+"), "_")
-            return if (id.isEmpty() || '.' in id) id else DOMAIN + id
-        }
-
         fun isEntity(id: String): Boolean = Regex("""input_datetime\.[a-z0-9_]+""").matches(id)
+
+        /** Why [id] can't be the full name of a date and time sensor, for the user, or null if it can. */
+        fun entityMistake(id: String, example: String = DEFAULT_ENTITY): String? = when {
+            isEntity(id) -> null
+            '.' !in id || id == DOMAIN -> "Fill in the full name of the sensor, for example $example"
+            !id.startsWith(DOMAIN) -> "This is another type of sensor. It has to be a date and time sensor, for example $example"
+            else -> "After \"$DOMAIN\" there can only be small letters (a to z), numbers and _"
+        }
     }
 }
 

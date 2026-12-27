@@ -1,5 +1,9 @@
 package dev.johboh.alarmclock.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +24,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,9 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.johboh.alarmclock.R
 import dev.johboh.alarmclock.hass.PublishState
 import dev.johboh.alarmclock.ui.theme.good
 import dev.johboh.alarmclock.ui.theme.waiting
@@ -96,6 +104,19 @@ fun hassText(state: PublishState): String = when (state) {
     PublishState.FAILED -> "There is a problem with Home Assistant"
     PublishState.NOT_SET_UP -> "Home Assistant is not set up yet"
     PublishState.OFF -> "This alarm is off, so it isn't sent to Home Assistant"
+}
+
+/** Copies the name of a sensor, to use it in Home Assistant. */
+@Composable
+fun CopySensorButton(entity: String) {
+    val context = LocalContext.current
+    IconButton(onClick = {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Sensor", entity))
+        // Newer versions of Android show themselves what was copied.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied $entity", Toast.LENGTH_SHORT).show()
+    }) {
+        Icon(ImageVector.vectorResource(R.drawable.ic_copy), contentDescription = "Copy $entity")
+    }
 }
 
 @Composable

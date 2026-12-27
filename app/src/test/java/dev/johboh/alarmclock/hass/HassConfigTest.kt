@@ -24,11 +24,11 @@ class HassConfigTest {
         for (typed in listOf("", " ", "not an address", "ftp://ha.lan", "http://")) assertNull(typed, HassConfig(address = typed).url)
     }
 
-    @Test fun `names are made into entity ids`() {
-        for (typed in listOf("next_alarm", " Next alarm ", "input_datetime.next_alarm", "Input_Datetime.Next-Alarm")) {
-            assertEquals(typed, "input_datetime.next_alarm", HassConfig.entity(typed))
-        }
-        assertEquals("", HassConfig.entity(" "))
+    @Test fun `only the full name of a date and time sensor is right`() {
+        assertNull(HassConfig.entityMistake("input_datetime.next_alarm"))
+        for (id in listOf("", "Next alarm", "next_alarm", "input_datetime", "input_datetime.")) assertTrue(id, "full name" in HassConfig.entityMistake(id)!!)
+        for (id in listOf("sensor.next_alarm", "input_text.next_alarm")) assertTrue(id, "another type" in HassConfig.entityMistake(id)!!)
+        for (id in listOf("input_datetime.Next", "input_datetime.a.b", "input_datetime.next alarm")) assertTrue(id, "small letters" in HassConfig.entityMistake(id)!!)
         assertTrue(HassConfig.isEntity("input_datetime.alarm_2"))
         for (id in listOf("", "sensor.next_alarm", "input_datetime.", "input_datetime.a.b", "input_datetime.vägg")) assertFalse(id, HassConfig.isEntity(id))
     }

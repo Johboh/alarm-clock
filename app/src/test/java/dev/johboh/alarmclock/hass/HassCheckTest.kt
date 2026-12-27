@@ -54,8 +54,16 @@ class HassCheckTest {
         assertTrue((test().result as HassResult.Failed).message.contains("already used"))
     }
 
-    @Test fun `a wrong token is found`() {
+    @Test fun `every sensor of the wrong type is named`() {
+        home.dates += listOf(HassConfig.DEFAULT_ENTITY, HassConfig.DEFAULT_SKIP_ENTITY)
+        val message = (test().result as HassResult.Failed).message
+        for (entity in home.dates) assertTrue(message, "$entity has to be a helper with both date and time" in message)
+        assertFalse(message, HassConfig.DEFAULT_SKIPPED_ENTITY in message)
+    }
+
+    @Test fun `a wrong token is found, and tried only once`() {
         assertFalse((test(config.copy(token = "wrong")).result as HassResult.Failed).retry)
+        assertEquals(1, server.requestCount)
     }
 
     @Test fun `mistakes are found without a test`() {

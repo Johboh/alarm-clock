@@ -72,6 +72,7 @@ import dev.johboh.alarmclock.alarm.Days
 import dev.johboh.alarmclock.alarm.SoundKind
 import dev.johboh.alarmclock.hass.HassConfig
 import dev.johboh.alarmclock.ui.ChoiceRow
+import dev.johboh.alarmclock.ui.CopySensorButton
 import dev.johboh.alarmclock.ui.SectionTitle
 import dev.johboh.alarmclock.ui.SwitchRow
 import dev.johboh.alarmclock.ui.weekOf
@@ -173,10 +174,11 @@ fun EditScreen(id: Long, onOpenHass: () -> Unit, onDone: () -> Unit) {
                             viewModel.entityError ?: if (alarm.entityId.isBlank()) {
                                 "Leave this empty to use the sensor from the settings, ${hass.entityId}"
                             } else {
-                                "This alarm is sent to ${HassConfig.entity(alarm.entityId)}"
+                                "This alarm is sent to ${alarm.entityId.trim()}"
                             },
                         )
                     },
+                    trailingIcon = alarm.entityId.trim().takeIf(HassConfig::isEntity)?.let { { CopySensorButton(it) } },
                     isError = viewModel.entityError != null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     singleLine = true,

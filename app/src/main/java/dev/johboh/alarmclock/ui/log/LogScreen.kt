@@ -54,6 +54,7 @@ import dev.johboh.alarmclock.log.LogEvent
 import dev.johboh.alarmclock.log.LogLevel
 import dev.johboh.alarmclock.log.logTimeExact
 import dev.johboh.alarmclock.other.of
+import dev.johboh.alarmclock.ui.CopySensorButton
 import dev.johboh.alarmclock.ui.HassHouse
 import dev.johboh.alarmclock.ui.formatDayAndTime
 import dev.johboh.alarmclock.ui.hassText
@@ -153,7 +154,10 @@ private fun HassCard(hass: HassOfAlarm, onOpenHass: () -> Unit) {
             if (hass.state == PublishState.NOT_SET_UP) {
                 Text("It won't know about this alarm until you set up the connection.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Text("Sensor: ${hass.entity}", style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sensor: ${hass.entity}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    CopySensorButton(hass.entity)
+                }
                 Text(sensorText(context, hass.status, failed = hass.state == PublishState.FAILED), style = MaterialTheme.typography.bodyMedium)
                 hass.status.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             }

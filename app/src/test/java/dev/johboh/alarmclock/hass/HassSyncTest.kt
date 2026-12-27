@@ -204,7 +204,7 @@ class HassSyncTest {
     @Test fun `one sensor that fails does not stop the others`() {
         home -= OWN
         alarms = listOf(alarm(1_700_000_000, OWN), alarm(1_800_000_000))
-        assertEquals(HassResult.Failed("Home Assistant has no sensor called $OWN", retry = false), run())
+        assertEquals(HassResult.Failed("Home Assistant has no sensor called $OWN", retry = false, sensor = true), run())
         assertEquals(1_800_000_000L, home[ALL])
         assertEquals("Home Assistant has no sensor called $OWN", store.status.value[OWN]?.error)
         home[OWN] = null

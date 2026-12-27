@@ -294,7 +294,7 @@ class HassSkipTest {
     @Test fun `it has to have a date and a time`() {
         add(7, 0)
         answer = state("07:00:00", """"has_date": false, "has_time": true, "timestamp": 25200""")
-        assertEquals(HassResult.Failed("$SKIP has to be a helper with both date and time", retry = false), check())
+        assertEquals(HassResult.Failed("$SKIP has to be a helper with both date and time", retry = false, sensor = true), check())
     }
 
     @Test fun `it only looks when there is an alarm that can be skipped`() {

@@ -37,6 +37,8 @@ sealed interface HassResult {
         val retry: Boolean,
         /** False when Home Assistant has the right time all the same, as far as the app knows. */
         val pending: Boolean = true,
+        /** It is only about this one sensor: Home Assistant answers, but doesn't have it, or it is of another type. */
+        val sensor: Boolean = false,
     ) : HassResult
 }
 
@@ -113,7 +115,7 @@ class HassClient(
             if (it == time) HassResult.Ok else HassResult.Failed("Home Assistant did not accept the new time for $entity", retry = true)
         }
 
-    private fun noHelper(entity: String) = HassResult.Failed("Home Assistant has no sensor called $entity", retry = false)
+    private fun noHelper(entity: String) = HassResult.Failed("Home Assistant has no sensor called $entity", retry = false, sensor = true)
 
     /** Gives [onTime] the time that [entity] has, in epoch seconds, or null if it has none. */
     private fun helper(config: HassConfig, base: HttpUrl, entity: String, missing: HassResult, onTime: (Long?) -> HassResult): HassResult {
@@ -125,7 +127,7 @@ class HassClient(
             val attributes = answer["attributes"]?.jsonObject ?: JsonObject(emptyMap())
             fun isOn(name: String) = attributes[name]?.jsonPrimitive?.booleanOrNull == true
             if (!isOn("has_date") || !isOn("has_time")) {
-                HassResult.Failed("$entity has to be a helper with both date and time", retry = false)
+                HassResult.Failed("$entity has to be a helper with both date and time", retry = false, sensor = true)
             } else {
                 // The moment itself, whatever the time zones of Home Assistant and the phone. The text is Home Assistant's local time.
                 onTime(attributes["timestamp"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toLong() ?: localTime(text))

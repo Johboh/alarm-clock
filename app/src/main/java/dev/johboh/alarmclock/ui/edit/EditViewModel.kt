@@ -36,12 +36,9 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
 
     /** What is wrong with the sensor of its own, if it has one. */
     val entityError: String? get() {
-        val entity = HassConfig.entity(alarm.entityId).takeIf { alarm.publish && it.isNotEmpty() } ?: return null
-        return when {
-            !HassConfig.isEntity(entity) -> "$entity can't be a sensor: it has to start with input_datetime."
-            entity in listOf(hass.value.skipEntityId, hass.value.skippedEntityId) -> "$entity is already used for skipping alarms. Choose another one."
-            else -> null
-        }
+        val entity = alarm.entityId.trim().takeIf { alarm.publish && it.isNotEmpty() } ?: return null
+        return HassConfig.entityMistake(entity)
+            ?: "$entity is already used for skipping alarms. Choose another one.".takeIf { entity in listOf(hass.value.skipEntityId, hass.value.skippedEntityId) }
     }
 
     val isDirty: Boolean get() = alarm != saved
@@ -85,7 +82,7 @@ class EditViewModel(private val app: Application, private val id: Long) : Androi
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
             val next = container.alarms.save(
-                alarm.copy(enabled = true, label = alarm.label.trim(), entityId = HassConfig.entity(alarm.entityId)),
+                alarm.copy(enabled = true, label = alarm.label.trim(), entityId = alarm.entityId.trim()),
             ).nextAt
             container.notifications.clearSnoozed(id)
             if (next != null) Toast.makeText(app, "This alarm rings ${untilText(next - System.currentTimeMillis())}", Toast.LENGTH_SHORT).show()

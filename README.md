@@ -71,8 +71,9 @@ Create token**. Copy it: it is shown only once.
 ### 3. Fill it in
 
 In the app, the gear opens the settings, and **Connection and sensors** has the page for Home Assistant.
-**Test connection** looks for the sensors, changes nothing, and tells you if something is wrong. **Save** starts to use
-what you have filled in. To remove the connection, empty the address and the token, and save.
+**Test connection** looks if the sensors are there and have both date and time, changes nothing, and tells you if
+something is wrong. **Save** starts to use what you have filled in. To remove the connection, empty the address and the
+token, and save.
 
 An address without `http://` or `https://` gets `http://` and port 8123: `homeassistant.local` becomes
 `http://homeassistant.local:8123`. An `https://` address needs a certificate that the phone trusts, which includes
