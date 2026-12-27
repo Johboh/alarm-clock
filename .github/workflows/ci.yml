@@ -1,5 +1,5 @@
 # Tests every push and pull request. What is pushed to main also becomes a beta: signed, and put in the pre-release
-# "beta", from which the app updates itself for those who chose Beta in its settings.
+# "beta", from which the app updates itself for those who chose Beta in its settings. Testers get it from Google Play too.
 name: CI
 
 on:
@@ -26,7 +26,7 @@ jobs:
           java-version: 21
           cache: gradle
       # The release build too (unsigned here): it shrinks the code, which can fail on its own.
-      - run: ./gradlew testDebugUnitTest assembleRelease
+      - run: ./gradlew testDebugUnitTest assembleRelease bundlePlay
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -37,6 +37,13 @@ jobs:
         with:
           name: unsigned
           path: app/build/outputs/apk/release
+          if-no-files-found: error
+          retention-days: 5
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: play
+          path: app/build/outputs/bundle/play/app-play.aab
           if-no-files-found: error
           retention-days: 5
 
@@ -51,6 +58,10 @@ jobs:
     permissions:
       contents: write
     concurrency: beta
+    outputs:
+      changed: ${{ steps.new.outputs.yes }}
+      version: ${{ steps.sign.outputs.version }}
+      code: ${{ steps.sign.outputs.code }}
     env:
       CERTIFICATE: 8f4632c6b097a13e35cf605616b51b2a83dc460740dfe29235a866b816ef5b75
       GH_TOKEN: ${{ github.token }}
@@ -83,6 +94,7 @@ jobs:
           path: app/build/outputs/apk/release
 
       - name: Sign
+        id: sign
         if: steps.new.outputs.yes
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -95,6 +107,8 @@ jobs:
           tools/sign-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           tools/release-files.py latest "$APK" "https://github.com/$GITHUB_REPOSITORY/releases/download/beta/$APK" > latest.json
           printf 'VERSION=%s\nAPK=%s\n' "$VERSION" "$APK" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          jq -r '"code=\(.elements[0].versionCode)"' app/build/outputs/apk/release/output-metadata.json >> "$GITHUB_OUTPUT"
 
       # latest.json comes after the APK it is about, and the tag last: if anything fails, the next push tries again.
       - name: Publish
@@ -113,3 +127,46 @@ jobs:
           # The last three stay, for a download that is going on.
           gh release view beta --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | sort_by(.createdAt) | .[:-3][].name' |
             while read -r old; do gh release delete-asset beta "$old" --yes; done
+
+  # The same beta for the internal testers on Google Play, unless Google is reviewing a release.
+  play:
+    name: Google Play
+    needs: beta
+    if: needs.beta.outputs.changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    concurrency: play
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v8
+        with:
+          name: play
+          path: play
+
+      - name: Sign
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_PASSWORD: ${{ secrets.PLAY_UPLOAD_PASSWORD }}
+        run: tools/sign-bundle.sh play/app-play.aab app-play-signed.aab
+
+      - name: Publish
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+          CODE: ${{ needs.beta.outputs.code }}
+          VERSION: ${{ needs.beta.outputs.version }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT" ]; then
+            echo "::notice::There is no PLAY_SERVICE_ACCOUNT, so nothing is sent to Google Play"
+            exit 0
+          fi
+          tools/release-files.py unreleased > "$RUNNER_TEMP/notes.md"
+          tools/play-publish.py internal app-play-signed.aab "$CODE" "$VERSION" "$RUNNER_TEMP/notes.md"

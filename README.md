@@ -369,9 +369,15 @@ line about it under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). The app shows 
 
 GitHub then runs the tests, builds and signs the APK, and adds it to the release of that tag.
 
+**Google Play:** a beta also goes to the internal test there, and a release to production, once Google has reviewed it.
+That is a build of its own (`bundlePlay`), as Google Play updates its apps itself. A beta is left out while Google
+reviews a release, because it would end that review.
+
 The signing key is in the secrets of the GitHub environment `release`, which only `main` and tags starting with `v`
 can use, and only the step that signs gets it:
-`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. To sign a build on your own computer, put
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. For Google Play there are also
+`PLAY_UPLOAD_KEYSTORE_BASE64` and `PLAY_UPLOAD_PASSWORD`, a key that is only for uploading, and `PLAY_SERVICE_ACCOUNT`, the
+JSON key of a Google service account that may publish the app. To sign a build on your own computer, put
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in a file `keystore.properties` in this folder; git ignores it.
 
 ## Licence
