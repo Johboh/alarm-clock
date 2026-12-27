@@ -334,7 +334,7 @@ The main screen shows a warning, with a button to fix it, for anything that can 
 ## Privacy
 
 The app talks to your Home Assistant, and to GitHub to look for updates. Nothing else. The token stays on the phone, and in
-its encrypted backup.
+its encrypted backup. There is no account, and there are no ads and no analytics. See the [privacy policy](PRIVACY.md).
 
 ## Requirements
 
@@ -347,6 +347,7 @@ Requires JDK 17 or later (Android Studio's bundled JDK works) and the Android SD
 ```sh
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest    # unit tests
+./gradlew bundlePlay           # for Google Play: without the updater
 ```
 
 Debug builds install as `dev.johboh.alarmclock.debug`, so they can sit next to a release build.
@@ -372,11 +373,6 @@ The signing key is in the secrets of the GitHub environment `release`, which onl
 can use, and only the step that signs gets it:
 `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. To sign a build on your own computer, put
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in a file `keystore.properties` in this folder; git ignores it.
-
-## Privacy
-
-No account, no ads and no analytics. The app sends the times of your alarms only to your own Home Assistant, and only
-if you set that up. See the [privacy policy](PRIVACY.md).
 
 ## Licence
 
