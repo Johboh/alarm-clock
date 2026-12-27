@@ -3,7 +3,7 @@
 Every line under a version is shown in the app's update dialog, so keep them short and about the app.
 Changes that are not released yet go under `## Unreleased`, at the top.
 
-## Unreleased
+## 0.6.0
 
 - The app is now called HAlarm Clock, and its icon has the blue of Home Assistant
 - Sensors are now filled in with their full name, such as input_datetime.next_alarm, and have a button to copy it. If a sensor is of the wrong type, the app tells you
