@@ -50,7 +50,7 @@ settings of your Google account.
 
 ## Children
 
-The app is not made for children in particular, and collects nothing from anyone.
+The app is not made for children in particular. The maker of the app gets no data from anyone.
 
 ## Questions and changes
 
