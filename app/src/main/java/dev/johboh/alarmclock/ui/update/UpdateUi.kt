@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.johboh.alarmclock.BuildConfig
 import dev.johboh.alarmclock.ui.settings.SettingsGroup
 import dev.johboh.alarmclock.ui.settings.SettingsNote
 import dev.johboh.alarmclock.ui.settings.SettingsRadio
@@ -80,7 +81,7 @@ private const val MAX_CHANGES_SHOWN = 8
 /** The version, which versions to install, and whether and when to look for them. */
 @Composable
 fun UpdatesGroup(updates: Updates, betas: Boolean, onBetas: (Boolean) -> Unit, checkOnOpen: Boolean, onCheckOnOpen: (Boolean) -> Unit) =
-    SettingsGroup("Updates") {
+    SettingsGroup(if (BuildConfig.UPDATES_ITSELF) "Updates" else "Version") {
         val state by updates.state.collectAsStateWithLifecycle()
         Text(
             "HAlarm Clock ${updates.currentVersion}",
@@ -88,7 +89,7 @@ fun UpdatesGroup(updates: Updates, betas: Boolean, onBetas: (Boolean) -> Unit, c
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
         )
         if (!updates.supported) {
-            SettingsNote("Only the released app can update itself.")
+            SettingsNote(if (BuildConfig.UPDATES_ITSELF) "Only the released app can update itself." else "Google Play updates the app.")
             return@SettingsGroup
         }
         SettingsNote("Which versions to install")

@@ -16,6 +16,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johboh.alarmclock.AppContainer
+import dev.johboh.alarmclock.BuildConfig
 import dev.johboh.alarmclock.R
 import dev.johboh.alarmclock.system.DarkMode
 import dev.johboh.alarmclock.system.RingSettings
@@ -76,7 +77,7 @@ fun SettingsScreen(
             )
             SettingsLink("Log", "What your alarms have done, and what was sent to Home Assistant", onOpenLog, Icons.AutoMirrored.Outlined.List)
             SettingsLink(
-                "About and updates",
+                aboutTitle,
                 updates.available?.let { "Version ${it.versionName} is available" } ?: "Version ${container.updates.currentVersion}",
                 onOpenAbout,
                 Icons.Outlined.Info,
@@ -134,12 +135,14 @@ fun RingSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     }
 }
 
+private val aboutTitle = if (BuildConfig.UPDATES_ITSELF) "About and updates" else "About"
+
 /** The version, updates, and where the app comes from. */
 @Composable
 fun AboutScreen(container: AppContainer, onBack: () -> Unit) {
     val betas by container.settings.betas.collectAsStateWithLifecycle()
     val updateCheck by container.settings.updateCheck.collectAsStateWithLifecycle()
-    SettingsScaffold("About and updates", onBack) {
+    SettingsScaffold(aboutTitle, onBack) {
         UpdatesGroup(
             container.updates,
             betas,
@@ -150,7 +153,10 @@ fun AboutScreen(container: AppContainer, onBack: () -> Unit) {
             updateCheck,
             container.settings::setUpdateCheck,
         )
-        SettingsGroup("On GitHub") { SettingsWebLink("See the project on GitHub", GitHubReleases.PROJECT) }
+        SettingsGroup("On GitHub") {
+            SettingsWebLink("See the project on GitHub", GitHubReleases.PROJECT)
+            SettingsWebLink("Privacy policy", GitHubReleases.PRIVACY)
+        }
     }
 }
 

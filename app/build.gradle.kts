@@ -42,6 +42,8 @@ android {
         minSdk = 30
         targetSdk = 37
         versionCode = maxOf(appVersionCode, 1)
+        // Whether the app looks for newer versions on GitHub and installs them.
+        buildConfigField("boolean", "UPDATES_ITSELF", "true")
         versionName = if (commitsSince == 0) releaseVersion else "$releaseVersion-dev.$commitsSince"
     }
 
@@ -71,6 +73,12 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // For Google Play: ./gradlew bundlePlay. The same app and key, but updated by Google Play, see src/play.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "UPDATES_ITSELF", "false")
+        }
     }
 
     compileOptions {
@@ -80,6 +88,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

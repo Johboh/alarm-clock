@@ -58,6 +58,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.johboh.alarmclock.BuildConfig
 import dev.johboh.alarmclock.alarm.Alarm
 import dev.johboh.alarmclock.alarm.skippedTimes
 import dev.johboh.alarmclock.hass.HassConfig
@@ -355,10 +356,18 @@ private fun Warnings(status: SystemStatus, hass: HassConfig?, onChanged: () -> U
         if (!status.ignoringBatteryOptimizations) {
             WarningCard(
                 "Android may stop the app to save battery",
-                "On some phones that stops the alarms too, and Home Assistant can be told too late. Allow the app to run in the background to " +
-                    "prevent that.",
+                "On some phones that stops the alarms too, and Home Assistant can be told too late. " + if (BuildConfig.UPDATES_ITSELF) {
+                    "Allow the app to run in the background to prevent that."
+                } else {
+                    "To prevent that, find HAlarm Clock in Android's list of all apps and turn off battery optimization for it."
+                },
             ) {
-                TextButton(onClick = { open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) }) { Text("Allow") }
+                if (BuildConfig.UPDATES_ITSELF) {
+                    TextButton(onClick = { open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) }) { Text("Allow") }
+                } else {
+                    // Google Play doesn't want alarm clocks to ask directly.
+                    TextButton(onClick = { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }) { Text("Open settings") }
+                }
             }
         }
         if (status.localNetwork == false && hass?.url?.let { LocalNetwork.isLocal(it.toString()) } == true) {

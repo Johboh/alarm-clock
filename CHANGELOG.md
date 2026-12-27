@@ -9,6 +9,7 @@ Changes that are not released yet go under `## Unreleased`, at the top.
 - Sensors are now filled in with their full name, such as input_datetime.next_alarm, and have a button to copy it. If a sensor is of the wrong type, the app tells you
 - On the page for the connection to Home Assistant, you can now test the connection before you save it. If you leave without saving, or save without a test, the app asks first
 - If you haven't set up Home Assistant yet, an alarm with a house now says so. The house is grey, and no longer red as if something went wrong
+- In the settings, the page about the app has a link to the privacy policy
 
 ## 0.5.1
 

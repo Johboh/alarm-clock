@@ -40,6 +40,7 @@ class GitHubReleases(
 
     companion object {
         const val PROJECT = "https://github.com/Johboh/alarm-clock"
+        const val PRIVACY = "$PROJECT/blob/main/PRIVACY.md"
         private const val STABLE = "$PROJECT/releases/latest/download/latest.json"
         private const val BETA = "$PROJECT/releases/download/beta/latest.json"
         private val json = Json { ignoreUnknownKeys = true }

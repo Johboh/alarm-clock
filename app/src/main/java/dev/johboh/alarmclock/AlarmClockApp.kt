@@ -134,8 +134,8 @@ class AppContainer(private val context: Context) : AlarmEvents {
         Updates(
             app = InstalledApp(context.packageName, info.longVersionCode, info.versionName.orEmpty()),
             releases = GitHubReleases(),
-            // A debug build is an app of its own, which a release can't replace.
-            installer = if (debug) null else ApkInstaller(context),
+            // A debug build is an app of its own, which a release can't replace. Google Play updates the one from there.
+            installer = if (debug || !BuildConfig.UPDATES_ITSELF) null else ApkInstaller(context),
             scope = appScope,
             log = { log.app.info("Updates: $it") },
             mayLook = { settings.updateCheck.value },
